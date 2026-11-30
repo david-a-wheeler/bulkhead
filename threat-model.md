@@ -72,7 +72,7 @@ Related threats with the same shape: an agent that's simply mistaken
 agent installs and runs, and a backdoored model (see research.md,
 "Weight-level backdoors").
 
-What I assume an attacker can't do: break the kernel, Landlock, or
+What I assume an attacker can't do: break the kernel, Land&#108;ock, or
 the hypervisor *without* a bug. Those bugs exist, but they're why we
 have two layers (compartment, then VM), not something compartments
 themselves can fix.
@@ -205,10 +205,10 @@ involved, with what they cost. "Have" means it's built today.
 ### H2: confidentiality bounded by the compartment
 
 1. **Have:** bwrap gives a compartment its own view of the filesystem;
-   nono's Landlock rules limit it further.
-2. **Simpler alternative:** nono's Landlock rules alone, without
+   nono's Land&#108;ock rules limit it further.
+2. **Simpler alternative:** nono's Land&#108;ock rules alone, without
    bwrap, if we accept that other projects' *names* are visible (but
-   not their contents). Fewer moving parts; weaker against Landlock
+   not their contents). Fewer moving parts; weaker against Land&#108;ock
    bugs.
 3. **Keep secrets out of the workspace itself:** have nono deny reads
    of `.env`, `*.pem`, `id_*`, and similar names inside the workspace,
@@ -362,8 +362,8 @@ suggestions to discuss, not decisions.
 | `anon-access` | H1, H5 | keep; cheap |
 | nono phantom tokens | H1 | keep |
 | pasta network namespace | H4 | keep; cheap and strong |
-| bwrap filesystem view | H2, H3 | keep for now; Landlock alone is a simpler fallback |
-| nono Landlock rules | H2, H3 | keep |
+| bwrap filesystem view | H2, H3 | keep for now; Land&#108;ock alone is a simpler fallback |
+| nono Land&#108;ock rules | H2, H3 | keep |
 | nono proxy host and method rules | S1, S2, H5 | keep, but stop treating method rules as anti-exfiltration; add caps, a summary, and the private-address check |
 | git settings check | H3, S4 | keep; it's the one way out of the compartment that runs code |
 | dossier (policy, logs, inbox, outbox) | H3, H6 | keep |

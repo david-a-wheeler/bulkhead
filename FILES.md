@@ -55,6 +55,11 @@ What each file in this repository does. For what bulkhead is, see
 - `multi-agent-plan.md`: options (not yet implemented) for serving a
   main agent and several sub-agents from one local model without each
   one discarding the others' context.
+- `openshell.md`: what OpenShell (a CNCF agent sandbox) can and can't
+  do, and its pros and cons compared with nono for bulkhead.
+- `research.md`: summaries of outside research on running local AI
+  securely, lessons we aren't using yet, and a survey of other AI
+  agent sandboxes.
 - `infer-check.sh`: run on the Mac to check that the engine really
   serves each model (a few tokens, or one image to look at), showing
   why when one fails.
