@@ -10,6 +10,7 @@
 INFER_ETC=/usr/local/etc/infer
 INFER_PROFILE="$INFER_ETC/infer.sb"
 INFER_CONFIG="$INFER_ETC/llama-swap.yaml"
+INFER_START="$INFER_ETC/infer-start.sh"
 INFER_PLIST="/Library/LaunchDaemons/$INFER_LABEL.plist"
 INFER_SUDOERS=/etc/sudoers.d/infer
 # The backends listen here: the generalist (a llama-server) on one port
@@ -84,9 +85,11 @@ stage_config() {
   stage "$1" "$INFER_CONFIG" "$MACOS_INFER_USER" 640 check_config
 }
 
-# wait_for_engine: wait until the engine answers, with the key.
+# wait_for_engine: wait until the engine answers, with the key. It may
+# first spend up to 30 seconds stopping leftover backends (see
+# infer-start.sh).
 wait_for_engine() {
-  if ! retry 30 infer_engine_answers "$infer_key"; then
+  if ! retry 60 infer_engine_answers "$infer_key"; then
     echo "To see why, run it by hand: sudo -u $MACOS_INFER_USER /usr/bin/sandbox-exec -f $INFER_PROFILE $SWAP_BIN -config $INFER_CONFIG -listen 127.0.0.1:$INFER_PORT" >&2
     die "llama-swap didn't start (its output goes to /dev/null)."
   fi

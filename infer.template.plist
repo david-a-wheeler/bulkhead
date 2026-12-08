@@ -5,7 +5,11 @@
      profile, with nowhere to write: /var/empty isn't writable, and
      output goes to /dev/null (llama-swap keeps recent logs in memory).
      Core 0 means a core dump, which would hold the KV cache, is never
-     written. Umask 63 is 077. -->
+     written. Umask 63 is 077. infer-start.sh first stops any backend an
+     earlier run left behind. KeepAlive restarts the engine whenever it
+     exits (a bootout stops it for good). ExitTimeOut gives llama-swap
+     time to stop its backend itself before launchd kills it: its own
+     shutdown takes up to 35 seconds. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -18,6 +22,8 @@
 
     <key>ProgramArguments</key>
     <array>
+        <string>/bin/sh</string>
+        <string>@@INFER_START@@</string>
         <string>/usr/bin/sandbox-exec</string>
         <string>-f</string>
         <string>@@INFER_PROFILE@@</string>
@@ -57,5 +63,9 @@
 
     <key>RunAtLoad</key>
     <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ExitTimeOut</key>
+    <integer>60</integer>
 </dict>
 </plist>

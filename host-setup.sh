@@ -127,19 +127,56 @@ if [ -n "$extra_groups" ]; then
   echo "  Otherwise, see how the group gets members: dscl . -read /Groups/GROUP GroupMembership NestedGroups" >&2
 fi
 
+uid="$(id -u)"
+# install_if_changed NEW DEST: replace DEST with NEW, unless they're the
+# same (then just remove NEW); true if DEST changed.
+install_if_changed() {
+  if [ -f "$2" ] && cmp -s "$1" "$2"; then
+    rm -f "$1"
+    return 1
+  fi
+  mv "$1" "$2"
+}
+agent_loaded() {
+  launchctl print "gui/$uid/$1" >/dev/null 2>&1
+}
+agent_unloaded() {
+  ! agent_loaded "$1"
+}
+# load_agent LABEL PLIST CHANGED: (re)load your launchd agent LABEL from
+# PLIST, but only if CHANGED is true or it isn't loaded, so a rerun
+# doesn't interrupt it; once loaded, launchd restarts it whenever it
+# exits (KeepAlive). True if it (re)loaded it.
+load_agent() {
+  if [ "$3" = false ] && agent_loaded "$1"; then
+    echo "$1 is running and up to date."
+    return 1
+  fi
+  launchctl bootout "gui/$uid/$1" 2>/dev/null || true
+  retry 10 agent_unloaded "$1" || die "$1 is still loaded after 10 seconds."
+  launchctl bootstrap "gui/$uid" "$2"
+}
+
 echo "== Installing secrets-server.py =="
 mkdir -p "$HOME/bin"
-render_template "$SCRIPT_DIR/secrets-server.template.py" "$HOME/bin/secrets-server.py" \
+render_template "$SCRIPT_DIR/secrets-server.template.py" "$HOME/bin/secrets-server.py.new" \
   SECRETS_SERVER_PORT KEYCHAIN_PREFIX UTMCTL
-chmod +x "$HOME/bin/secrets-server.py"
+chmod 755 "$HOME/bin/secrets-server.py.new"
+secrets_changed=false
+if install_if_changed "$HOME/bin/secrets-server.py.new" "$HOME/bin/secrets-server.py"; then
+  secrets_changed=true
+fi
 
 echo "== Installing the secrets-server LaunchAgent =="
 mkdir -p "$HOME/Library/LaunchAgents"
-render_template "$SCRIPT_DIR/com.user.secretsserver.template.plist" \
-  "$HOME/Library/LaunchAgents/com.user.secretsserver.plist" HOME
-uid="$(id -u)"
-launchctl bootout "gui/$uid/com.user.secretsserver" 2>/dev/null || true
-launchctl bootstrap "gui/$uid" "$HOME/Library/LaunchAgents/com.user.secretsserver.plist"
+secrets_plist="$HOME/Library/LaunchAgents/com.user.secretsserver.plist"
+render_template "$SCRIPT_DIR/com.user.secretsserver.template.plist" "$secrets_plist.new" HOME
+if install_if_changed "$secrets_plist.new" "$secrets_plist"; then
+  secrets_changed=true
+fi
+if load_agent com.user.secretsserver "$secrets_plist" "$secrets_changed"; then
+  echo "Started com.user.secretsserver."
+fi
 
 echo "== Generating an SSH key for host->VM access (if missing) =="
 # Plain ed25519, no hardware key: this is just for host-initiated
@@ -239,9 +276,9 @@ echo "== Installing the local AI engine (llama.cpp and llama-swap) =="
 #
 # Each release goes in its own root-owned directory under /opt. The
 # daemon's files name those directories, so a new release changes them
-# and restarts the engine. A "current" symlink in each records what's
-# installed, and the commands are linked through it into /usr/local/bin
-# for your own use. config.sh's INFER_COOLING_DAYS, *_MIN, and *_PIN
+# and restarts the engine (once no model is loaded). A "current"
+# symlink in each records what's installed, and the commands are linked
+# through it into /usr/local/bin for your own use. config.sh's INFER_COOLING_DAYS, *_MIN, and *_PIN
 # settings choose the releases. Where everything goes is in
 # host-install.sh.
 infer_tmp="$SCRIPT_DIR/.tmp/infer"
@@ -452,7 +489,7 @@ render_engine_config "$infer_tmp/llama-swap.yaml"
 render_template "$SCRIPT_DIR/infer.template.sb" "$infer_tmp/infer.sb" \
   INFER_PORT INFER_GENERALIST_PORT INFER_SPECIALIST_PORT METAL_CACHE MODELS_DIR
 render_template "$SCRIPT_DIR/infer.template.plist" "$infer_tmp/infer.plist" \
-  INFER_LABEL MACOS_INFER_USER INFER_PROFILE SWAP_BIN INFER_CONFIG INFER_PORT
+  INFER_LABEL MACOS_INFER_USER INFER_START INFER_PROFILE SWAP_BIN INFER_CONFIG INFER_PORT
 # Only you may restart the engine without a password, and only this way.
 # The sleep watcher may also switch both power sources to Low Power Mode,
 # and set each source's mode back (see infer-watch-hook.template.sh).
@@ -524,23 +561,63 @@ sandbox_denies() {
 
 stage_config "$infer_tmp/llama-swap.yaml"
 stage "$infer_tmp/infer.sb" "$INFER_PROFILE" wheel 644 check_profile
+stage "$SCRIPT_DIR/infer-start.sh" "$INFER_START" wheel 644 sh -n
 stage "$infer_tmp/infer.plist" "$INFER_PLIST" wheel 644 plutil -lint
 stage "$infer_tmp/sudoers" "$INFER_SUDOERS" wheel 440 sudo /usr/sbin/visudo -cf
-# Put everything staged in place. Only a change to the engine's own
-# files needs a restart.
+
+daemon_loaded() {
+  sudo launchctl print "system/$1" >/dev/null 2>&1
+}
+daemon_unloaded() {
+  ! daemon_loaded "$1"
+}
+# loaded_models: the models the engine has loaded (or is loading), as
+# "a, b"; nothing if none, or if it doesn't answer. After a key rotation,
+# the engine refuses the new key, so the rotation applies right away.
+loaded_models() {
+  printf 'Authorization: Bearer %s\n' "$infer_key" |
+    /usr/bin/curl -sf -m 5 -H @- "http://127.0.0.1:$INFER_PORT/running" 2>/dev/null |
+    jq -r '[.running[]?.model] | join(", ")' 2>/dev/null || true
+}
+# Applying a change restarts the engine, which stops any loaded model
+# and discards its KV cache (a client's next request then has to process
+# its whole prompt again). So with a model loaded, leave the engine as
+# it is, every file of it, and say so; rerun this once nothing's loaded.
+# Models unload before the Mac sleeps, and after a while unused.
+infer_loaded=""
+if [ -n "$staged" ] && daemon_loaded "$INFER_LABEL"; then
+  infer_loaded="$(loaded_models)"
+fi
+infer_deferred=false
 infer_changed=false
 infer_sudoers_changed=false
-for f in $staged; do
-  sudo mv "$f.new" "$f"
-  if [ "$f" = "$INFER_SUDOERS" ]; then
-    infer_sudoers_changed=true
-  else
-    infer_changed=true
-  fi
-done
-sudo ln -sfn "$llama_build" "$LLAMA_OPT/current"
-sudo ln -sfn "$swap_version" "$SWAP_OPT/current"
-sudo ln -sfn "$sd_tag" "$SD_OPT/current"
+if [ -n "$infer_loaded" ]; then
+  infer_deferred=true
+  for f in $staged; do
+    sudo rm -f "$f.new"
+  done
+  echo "WARNING: the engine has $infer_loaded loaded, so I left it as it was, not changing:" >&2
+  for f in $staged; do
+    echo "  $f" >&2
+  done
+  echo "  To apply the change (which restarts the engine), rerun ./host-setup.sh once nothing's loaded." >&2
+else
+  for f in $staged; do
+    sudo mv "$f.new" "$f"
+    if [ "$f" = "$INFER_SUDOERS" ]; then
+      infer_sudoers_changed=true
+    else
+      infer_changed=true
+    fi
+  done
+  # set_current DIR RELEASE: point DIR/current at RELEASE.
+  set_current() {
+    [ "$(readlink "$1/current" 2>/dev/null)" = "$2" ] || sudo ln -sfn "$2" "$1/current"
+  }
+  set_current "$LLAMA_OPT" "$llama_build"
+  set_current "$SWAP_OPT" "$swap_version"
+  set_current "$SD_OPT" "$sd_tag"
+fi
 
 # Your own commands: each llama.cpp program, stable-diffusion.cpp's sd-*
 # (not its start-server.sh), and llama-swap, linked into
@@ -576,36 +653,72 @@ for link in /usr/local/bin/*; do
   fi
 done
 
-daemon_loaded() {
-  sudo launchctl print "system/$1" >/dev/null 2>&1
-}
-daemon_unloaded() {
-  ! daemon_loaded "$1"
-}
 # stop_daemon LABEL: unload a system daemon and wait until it's gone;
 # loading the label again before then fails with "Bootstrap failed: 5:
-# Input/output error". Stopping it stops llama-server too.
+# Input/output error". launchd gives llama-swap up to 60 seconds (its
+# ExitTimeOut) to stop its backend before killing it.
 stop_daemon() {
   sudo launchctl bootout "system/$1" 2>/dev/null || true
-  retry 30 daemon_unloaded "$1" || die "$1 is still loaded after 30 seconds."
+  retry 70 daemon_unloaded "$1" || die "$1 is still loaded after 70 seconds."
 }
-
-infer_restarted=false
-if [ "$infer_changed" = true ] || ! daemon_loaded "$INFER_LABEL"; then
-  stop_daemon "$INFER_LABEL"
-  sudo launchctl bootstrap system "$INFER_PLIST"
-  wait_for_engine
+# check_needs_key: llama-swap refuses a request without the API key.
+check_needs_key() {
   code="$(/usr/bin/curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$INFER_PORT/v1/models")" || true
   [ "$code" = 401 ] ||
     die "llama-swap answered a request without the API key with HTTP $code, not 401."
-  infer_restarted=true
+}
+
+# Start or restart the engine only if it changed or isn't running. Once
+# loaded, launchd restarts it whenever it exits (KeepAlive), so a dead
+# engine here means it can't stay up; give a slow start some time first.
+infer_started=false
+if [ "$infer_deferred" = true ]; then
+  :
+elif ! daemon_loaded "$INFER_LABEL"; then
+  sudo launchctl bootstrap system "$INFER_PLIST"
+  infer_started=true
+elif [ "$infer_changed" = true ]; then
+  echo "Restarting $INFER_LABEL to apply the change..."
+  stop_daemon "$INFER_LABEL"
+  sudo launchctl bootstrap system "$INFER_PLIST"
+  infer_started=true
+elif ! retry 30 infer_engine_answers "$infer_key"; then
+  echo "$INFER_LABEL is loaded but llama-swap hasn't answered for 30 seconds; restarting it..."
+  sudo launchctl kickstart -k "system/$INFER_LABEL"
+  infer_started=true
 fi
-# prune_releases DIR KEEP: remove DIR's releases other than KEEP (and
-# any unfinished install).
+if [ "$infer_started" = true ]; then
+  wait_for_engine
+  check_needs_key
+fi
+# Check the sudoers rule when it changes, by restarting the engine
+# without a password, as infer-access.sh does. Nothing's loaded (or the
+# change would have waited), so this disturbs nothing. (sudo -l isn't
+# enough: for an admin, it says yes whether or not the rule works.) -k
+# ignores sudo's cached password for just this command, keeping it for
+# a rerun.
+if [ "$infer_sudoers_changed" = true ]; then
+  sudo -n -k /bin/launchctl kickstart -k "system/$INFER_LABEL" ||
+    die "the sudoers rule in $INFER_SUDOERS doesn't allow restarting the engine."
+  sudo -n -k -l /usr/bin/pmset -a powermode 1 >/dev/null ||
+    die "the sudoers rules in $INFER_SUDOERS don't allow switching to Low Power Mode."
+  wait_for_engine
+  echo "The sudoers rule in $INFER_SUDOERS works."
+fi
+if [ "$infer_started" = true ]; then
+  echo "Started $INFER_LABEL."
+  echo "To let VMs use it: ./infer-access.sh shared (see ./infer-access.sh status)"
+elif [ "$infer_deferred" = false ]; then
+  echo "$INFER_LABEL is running and up to date."
+fi
+# prune_releases DIR KEEP: remove DIR's releases (and any unfinished
+# install), except KEEP, the one just installed, and the one "current"
+# names, which the running engine still uses if the change above waited.
 prune_releases() {
+  current="$(readlink "$1/current" 2>/dev/null || true)"
   for d in "$1"/*; do
     case "$d" in
-      "$1/current" | "$1/$2") ;;
+      "$1/current" | "$1/$2" | "$1/$current") ;;
       "$1"/?*) sudo rm -rf "$d" ;;
     esac
   done
@@ -614,21 +727,6 @@ prune_releases "$LLAMA_OPT" "$llama_build"
 prune_releases "$SWAP_OPT" "$swap_version"
 prune_releases "$SD_OPT" "$sd_tag"
 rm -rf "${infer_tmp:?}"
-if [ "$infer_restarted" = true ] || [ "$infer_sudoers_changed" = true ]; then
-  # Check the sudoers rule: restart the engine without a password, as
-  # infer-access will. -k ignores sudo's cached password for just this
-  # command, keeping it for a rerun.
-  sudo -n -k /bin/launchctl kickstart -k "system/$INFER_LABEL" ||
-    die "the sudoers rule in $INFER_SUDOERS doesn't allow restarting the engine."
-  # -l only checks that the rule allows it, without running it.
-  sudo -n -k -l /usr/bin/pmset -a powermode 1 >/dev/null ||
-    die "the sudoers rules in $INFER_SUDOERS don't allow switching to Low Power Mode."
-  wait_for_engine
-  echo "Started $INFER_LABEL; the sudoers rule works."
-  echo "To let VMs use it: ./infer-access.sh shared (see ./infer-access.sh status)"
-else
-  echo "$INFER_LABEL is running and up to date."
-fi
 
 echo "== Installing the sleep watcher (infer-watch) =="
 # Before the Mac sleeps, it unloads the model, so the model's memory
@@ -641,6 +739,7 @@ echo "== Installing the sleep watcher (infer-watch) =="
 # shouldn't stop the install (ci.sh's strict build catches our mistakes).
 WATCH_BIN="$HOME/bin/infer-watch"
 mkdir -p "$HOME/bin" "$HOME/Library/Logs"
+watch_changed=false
 if [ -x "$WATCH_BIN" ] && cmp -s "$SCRIPT_DIR/infer-watch.c" "$WATCH_BIN.c"; then
   :
 elif xcode-select -p >/dev/null 2>&1; then
@@ -648,6 +747,7 @@ elif xcode-select -p >/dev/null 2>&1; then
     -o "$WATCH_BIN.new" "$SCRIPT_DIR/infer-watch.c"
   mv "$WATCH_BIN.new" "$WATCH_BIN"
   cp "$SCRIPT_DIR/infer-watch.c" "$WATCH_BIN.c"
+  watch_changed=true
   echo "Built $WATCH_BIN."
 elif [ -x "$WATCH_BIN" ]; then
   echo "WARNING: infer-watch.c changed, but there's no compiler to rebuild it; keeping the old build." >&2
@@ -657,23 +757,24 @@ else
   echo "  Run xcode-select --install, then rerun this. Until then, run ./infer-access.sh off before the Mac sleeps." >&2
 fi
 if [ -x "$WATCH_BIN" ]; then
-  render_template "$SCRIPT_DIR/infer-watch-hook.template.sh" "$HOME/bin/infer-watch-hook" \
+  # infer-watch runs the hook afresh for each event, so a new hook needs
+  # no restart.
+  render_template "$SCRIPT_DIR/infer-watch-hook.template.sh" "$HOME/bin/infer-watch-hook.new" \
     INFER_PORT INFER_KEY_FILE INFER_LABEL INFER_LOW_POWER_BELOW INFER_LOW_POWER_UNTIL
-  chmod 755 "$HOME/bin/infer-watch-hook"
+  chmod 755 "$HOME/bin/infer-watch-hook.new"
+  install_if_changed "$HOME/bin/infer-watch-hook.new" "$HOME/bin/infer-watch-hook" || true
   watch_plist="$HOME/Library/LaunchAgents/$INFER_WATCH_LABEL.plist"
-  render_template "$SCRIPT_DIR/infer-watch.template.plist" "$watch_plist" \
+  render_template "$SCRIPT_DIR/infer-watch.template.plist" "$watch_plist.new" \
     INFER_WATCH_LABEL HOME
-  plutil -lint -s "$watch_plist"
-  my_uid="$(id -u)"
-  watch_unloaded() {
-    ! launchctl print "gui/$my_uid/$INFER_WATCH_LABEL" >/dev/null 2>&1
-  }
-  launchctl bootout "gui/$my_uid/$INFER_WATCH_LABEL" 2>/dev/null || true
-  retry 10 watch_unloaded || die "$INFER_WATCH_LABEL is still loaded after 10 seconds."
-  launchctl bootstrap "gui/$my_uid" "$watch_plist"
-  echo "Started $INFER_WATCH_LABEL; its log is ~/Library/Logs/infer-watch.log."
-  echo "It waits 2 minutes before it does anything. To stop it, run:"
-  echo "  launchctl bootout gui/$my_uid/$INFER_WATCH_LABEL"
+  plutil -lint -s "$watch_plist.new"
+  if install_if_changed "$watch_plist.new" "$watch_plist"; then
+    watch_changed=true
+  fi
+  if load_agent "$INFER_WATCH_LABEL" "$watch_plist" "$watch_changed"; then
+    echo "Started $INFER_WATCH_LABEL; its log is ~/Library/Logs/infer-watch.log."
+    echo "It waits 2 minutes before it does anything. To stop it, run:"
+    echo "  launchctl bootout gui/$uid/$INFER_WATCH_LABEL"
+  fi
 fi
 
 echo "== host-setup.sh done =="

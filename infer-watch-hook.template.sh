@@ -68,7 +68,9 @@ on_sleep() {
     log "Sleep: unloaded the models."
     return 0
   fi
-  # Restarting the engine stops the backends too.
+  # Restarting the engine stops the backends too: llama-swap stops them
+  # as it exits, and if it's killed first, infer-start.sh stops what's
+  # left before the engine starts again.
   log "Sleep: a model is still loaded; restarting the engine."
   sudo -n /bin/launchctl kickstart -k "system/$ENGINE_LABEL" >/dev/null
   if wait_until 50 no_model; then

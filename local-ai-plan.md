@@ -455,9 +455,27 @@ be malicious and try to send my sensitive data out. So:
   * restarting llama-swap, for `infer-access`: `launchctl kickstart -k
     system/<label>`, allowed without a password by one sudoers rule for
     exactly that command (one fixed Apple command, not code of ours).
-    When launchd stops the job, it also stops the job's other processes,
-    i.e., the backend `llama-server`. A restart also clears llama-swap's
-    in-memory log; unloading doesn't;
+    A restart also clears llama-swap's in-memory log; unloading doesn't;
+  * stopping leftover backends: I first assumed launchd's stopping the
+    job also stops the backend, but it doesn't always. launchd kills
+    what's left in the job's process group, and llama-swap starts each
+    backend in its own group (`Setpgid` in its
+    `internal/process/runtime_unix.go`), so it can signal the backend's
+    whole tree. llama-swap stops its backend when it gets SIGTERM, but
+    its shutdown can take up to 35 seconds, and if launchd kills it
+    first, the backend keeps running, orphaned. On 2026-12-08 one had
+    held a 27B model's memory and port 8999 for two days, so every
+    request failed with "upstream command exited prematurely" (the new
+    backend couldn't bind its port). So the daemon now runs
+    `infer-start.sh` (root-owned, as `_infer`, before `sandbox-exec`),
+    which stops any orphaned `_infer` backend before llama-swap starts;
+    `ExitTimeOut` (60 seconds) gives llama-swap time to stop its backend
+    itself; and `KeepAlive` restarts the engine whenever it exits, which
+    also runs that cleanup. `infer-start.sh` runs unsandboxed, but only
+    finds and signals `_infer`'s own processes, and takes no input but
+    its arguments from the root-owned plist. The lesson: a supervisor's
+    "stop" covers only the processes it knows how to find, so check
+    what a child does with process groups before relying on it;
   * status: `curl` to `/health` and llama-swap's `/running`, no root
     needed.
 

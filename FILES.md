@@ -71,6 +71,10 @@ What each file in this repository does. For what bulkhead is, see
   acceptance. It only reads, so it can't disturb a running job.
   `infer-doctor-flags.awk` and `infer-doctor-requests.awk` do its
   parsing.
+- `infer-start.sh`: what the engine's launchd daemon runs first, as
+  `_infer`: it stops any backend an earlier engine left behind (one
+  would hold its model's memory and port), then starts llama-swap in
+  its sandbox.
 - `secrets-server.template.py`, `com.user.secretsserver.template.plist`:
   the host-side secrets server (see architecture.md) and its LaunchAgent.
   Serves any secret `host-secrets.sh` has stored under Keychain's

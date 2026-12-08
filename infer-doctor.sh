@@ -121,6 +121,20 @@ fi
 running="$(auth | curl -s -m 5 -H @- "$url/running")"
 loaded="$(printf '%s' "$running" | jq -r '[.running[]?.model] | join(", ")' 2>/dev/null)"
 info "loaded now: ${loaded:-nothing}"
+# A backend whose parent isn't the running llama-swap is left over from
+# an earlier engine (see infer-start.sh). It holds its model's memory
+# and its port, so llama-swap can't start that backend again.
+swap_pid="$(pgrep -U "$MACOS_INFER_USER" -x llama-swap | head -n 1)"
+orphans=""
+for p in $(pgrep -U "$MACOS_INFER_USER" -x llama-server) $(pgrep -U "$MACOS_INFER_USER" -x sd-server); do
+  [ "$(ps -o ppid= -p "$p" | tr -d ' ')" = "$swap_pid" ] || orphans="$orphans $p"
+done
+if [ -n "$orphans" ]; then
+  warn "backend(s) left over from an earlier engine, PID$orphans" \
+    "Restart the engine (sudo launchctl kickstart -k system/$INFER_LABEL); it stops them as it starts."
+else
+  ok "no backend left over from an earlier engine"
+fi
 # Each loaded model's settings, from the command llama-swap started it
 # with; anything not listed is the backend's default.
 printf '%s' "$running" | jq -r '.running[]? | .model, .cmd' 2>/dev/null |

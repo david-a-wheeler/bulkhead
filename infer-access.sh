@@ -94,7 +94,7 @@ reset_engine() {
   [ -s "$INFER_KEY_FILE" ] || die "there's no $INFER_KEY_FILE (host-setup.sh creates it)."
   key="$(cat "$INFER_KEY_FILE")"
   if sudo -n /bin/launchctl kickstart -k "system/$INFER_LABEL" 2>/dev/null; then
-    retry 30 infer_engine_answers "$key" || die "the engine didn't come back after its reset."
+    retry 60 infer_engine_answers "$key" || die "the engine didn't come back after its reset."
   elif infer_engine_answers "$key"; then
     die "couldn't reset the engine (is host-setup.sh's sudoers rule installed?), so not opening any tunnels."
   else
