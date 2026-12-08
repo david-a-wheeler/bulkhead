@@ -478,6 +478,11 @@ be malicious and try to send my sensitive data out. So:
     what a child does with process groups before relying on it;
   * status: `curl` to `/health` and llama-swap's `/running`, no root
     needed.
+  * updating the engine: `host-setup.sh` applies an update (and
+    restarts the engine) only when no model is loaded, so it never
+    interrupts work; `./host-setup.sh --restart-engine` restarts it
+    now, applying any update, e.g., to get a model a new llama.cpp
+    supports. llama-swap stops its backend as it exits.
 
 ### Reaching the engine and switching access
 
