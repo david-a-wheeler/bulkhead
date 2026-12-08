@@ -52,7 +52,7 @@ MODELS_DIR="/Users/Shared/models"
 # dependencies to versions published by then. It installs goose the
 # same way too, with GOOSE_MIN and GOOSE_PIN (release tags like
 # "v1.59.2"); see goose.md.
-INFER_COOLING_DAYS="7"
+INFER_COOLING_DAYS="4"
 LLAMA_CPP_MIN="v0.7.0"
 LLAMA_CPP_PIN=""
 LLAMA_SWAP_MIN="v265"
