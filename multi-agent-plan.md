@@ -89,7 +89,7 @@ could be the waiting main agent's.
 
 Send `id_slot` with each request, so each agent always uses its own
 slot. llama-swap can add it per model name, with `setParamsByID`, the
-way it already makes the `:instruct` variant; no new code:
+way it already makes the `:off` variant; no new code:
 
 ```yaml
     cmd: ${llama-server} ... --parallel 3 --kv-unified --ctx-size 393216 ...
@@ -103,7 +103,7 @@ way it already makes the `:instruct` variant; no new code:
           temperature?: 1.0
           ...
           id_slot: 1
-        "${MODEL_ID}:instruct":   # no thinking: slot 2
+        "${MODEL_ID}:off":        # no thinking: slot 2
           ...
           id_slot: 2
 ```

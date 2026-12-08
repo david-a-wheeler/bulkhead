@@ -241,6 +241,23 @@ be malicious and try to send my sensitive data out. So:
     llama-server that echoes requests: defaults apply, a client's own
     values win, and the variant gets its settings plus
     `enable_thinking: false`.
+  * reasoning effort (2026-12-08): each harness has its own effort
+    control, and their levels don't match the models' (pi's "medium" is
+    an error for Qwen4's template, which takes xhigh, high, low, and
+    off), and goose sends effort only to OpenAI's models. So pi's
+    `models.json` now says `reasoning: false` (pi then sends no effort,
+    but still shows the thinking; tested with a stand-in server), and
+    you pick an effort by picking a variant, e.g., `qwen3.8-27b:low` or
+    `qwen3.8-27b:off` (which replaces `:instruct`), whose
+    `setParamsByID` sets `reasoning_effort`. The model alone gets its
+    template's default effort. Switching variants doesn't reload the
+    model, and every harness lists them, with no per-harness code. The
+    shared sampling defaults moved to `setParams`, which llama-swap
+    applies to every variant (checked in its source). llama-server
+    validates `reasoning_effort` against the template's levels, and
+    treats "none" as thinking off. pi also now sends `max_tokens`:
+    llama-server ignores pi's default `max_completion_tokens`, so
+    `metadata.max_tokens` never applied to pi.
 * To try in real use: speculative decoding with Qwen3.8-27B's MTP heads
   (`--spec-type draft-mtp`; Unsloth publishes them as
   `MTP/mtp-Qwen3.8-27B-Q4_0.gguf`, 1.4 GB), and the n-gram methods,

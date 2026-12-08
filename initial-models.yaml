@@ -68,14 +68,24 @@
 #
 # Sampling: llama-server uses the sampling settings a GGUF file
 # recommends (its general.sampling.* metadata) when it has them. Our
-# defaults below come from each model card. A key ending in "?" is a
-# default: llama-swap sets it only when a request doesn't, so a client
-# can still choose its own. setParamsByID also creates a variant under
-# another name (an alias) that shares the loaded model, so switching
-# between them doesn't reload anything. llama-swap applies setParams
-# and then setParamsByID, and a "?" key is skipped once either has set
-# it, so a model with variants keeps each variant's defaults in
-# setParamsByID, not setParams.
+# defaults below come from each model card. llama-swap's filters add
+# them to each request: setParams for the model and all its variants,
+# then setParamsByID for one name. A key ending in "?" is a default,
+# set only when the request doesn't have it yet (from the client or an
+# earlier filter), so a client can still choose its own.
+#
+# Reasoning effort: each harness has its own effort control, and their
+# levels rarely match a model's (e.g., Qwen4's template fails on
+# "medium"), so we turn those off (see pi-models.jq) and use variants
+# instead. A variant is another name for the model (a setParamsByID
+# entry, i.e., an alias) that shares the loaded model, so switching
+# between them doesn't reload anything; every harness lists them as
+# models. Without a variant, the chat template picks its own default
+# effort. A variant NAME:LEVEL sets reasoning_effort to LEVEL, one of the
+# levels the template takes (llama-server's /props lists them, as
+# chat_template_caps.reasoning_effort_levels), and NAME:off sets "none",
+# which turns thinking off. Since setParams' "?" sampling defaults come
+# first, NAME:off sets its sampling without "?".
 models:
   qwen3.8-27b:
     # file: qwen3.8-27b/mmproj-F16.gguf cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e apache-2.0 https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-F16.gguf
@@ -84,12 +94,11 @@ models:
     name: "Qwen3.8-27B Q8_0"
     # --reasoning-budget caps thinking at 32768 tokens, then makes the
     # model answer, unless a request sets its own budget
-    # (thinking_budget_tokens; pi does, for each thinking level). Without
-    # it, thinking may run until max_tokens, leaving no answer at all.
-    # Qwen evaluated its coding with up to 32768 tokens per turn, and the
-    # chat template tells the model to think at "xhigh" effort unless a
-    # request says otherwise, so a smaller cap would cut it off
-    # mid-plan. When the budget runs out,
+    # (thinking_budget_tokens). Without it, thinking may run until
+    # max_tokens, leaving no answer at all. Qwen evaluated its coding
+    # with up to 32768 tokens per turn, and the chat template's default
+    # effort is "xhigh" (it takes low, medium, and xhigh), so a smaller
+    # cap would cut it off mid-plan. When the budget runs out,
     # llama-server inserts --reasoning-budget-message (the sentence Qwen
     # suggests for this) before ending the thinking, so the model answers
     # from what it's worked out instead of stopping mid-thought.
@@ -137,34 +146,35 @@ models:
       # From the model card (unsloth/Qwen3.8-27B-GGUF). Its GGUF files
       # set only temperature, top_p, and top_k, so llama-server would
       # otherwise use its own min_p of 0.05.
+      setParams:
+        temperature?: 1.0
+        top_p?: 0.95
+        top_k?: 20
+        min_p?: 0
+        # presence_penalty, left at the card's thinking-mode value of
+        # 0: it subtracts a flat amount from the logit of every token
+        # that appears anywhere in the context already (once, unlike
+        # frequency_penalty, which scales with the count). The card
+        # offers it (0-2) to suppress endless repetition, a real
+        # agentic failure mode, but a long coding conversation contains
+        # every identifier the code reuses, so a nonzero value taxes
+        # that legitimate reuse, and the card warns higher values can
+        # cause language mixing and a slight quality drop. Revisit if
+        # repetition loops show up.
+        presence_penalty?: 0
+        repeat_penalty?: 1.0
       setParamsByID:
-        "${MODEL_ID}":
-          temperature?: 1.0
-          top_p?: 0.95
-          top_k?: 20
-          min_p?: 0
-          # presence_penalty, left at the card's thinking-mode value of
-          # 0: it subtracts a flat amount from the logit of every token
-          # that appears anywhere in the context already (once, unlike
-          # frequency_penalty, which scales with the count). The card
-          # offers it (0-2) to suppress endless repetition, a real
-          # agentic failure mode, but a long coding conversation contains
-          # every identifier the code reuses, so a nonzero value taxes
-          # that legitimate reuse, and the card warns higher values can
-          # cause language mixing and a slight quality drop. Revisit if
-          # repetition loops show up.
-          presence_penalty?: 0
-          repeat_penalty?: 1.0
-        # Without thinking: the card's "instruct (or non-thinking) mode".
-        "${MODEL_ID}:instruct":
-          temperature?: 0.7
-          top_p?: 0.8
-          top_k?: 20
-          min_p?: 0
-          presence_penalty?: 1.5
-          repeat_penalty?: 1.0
-          chat_template_kwargs:
-            enable_thinking: false
+        "${MODEL_ID}:low":
+          reasoning_effort: low
+        "${MODEL_ID}:medium":
+          reasoning_effort: medium
+        # Without thinking: the card's "instruct (or non-thinking) mode",
+        # whose sampling differs only in these three.
+        "${MODEL_ID}:off":
+          reasoning_effort: none
+          temperature: 0.7
+          top_p: 0.8
+          presence_penalty: 1.5
   flux2-klein-4b:
     # file: flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf 0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28 apache-2.0 https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf
     # file: flux2-klein-4b/Qwen3-4B-Q8_0.gguf eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d apache-2.0 https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf

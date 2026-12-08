@@ -164,8 +164,8 @@ size but generates at about the speed of a dense model with its active size.
     untested, and there are reports of reasoning that doesn't start or
     never ends (above). If so, either let `metadata.max_tokens` bound
     thinking, or add a second entry (a llama-swap alias, like
-    qwen3.8-27b's `:instruct`) with
-    `chat_template_kwargs: {enable_thinking: false}` for direct answers.
+    qwen3.8-27b's `:off`) with
+    `reasoning_effort: none` for direct answers.
   - The GGUF embeds its sampling defaults (temperature 1.0, top_p 1.0,
     top_k 20, min_p 0.05; read from the file's header), and the card
     recommends none, so no `filters` block is needed at first.

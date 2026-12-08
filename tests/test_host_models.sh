@@ -318,9 +318,8 @@ got="$(printf '%s' "$listing" | infer_models_stdin | jq -f pi-models.jq |
 want='[["qwen3.8-27b:instruct","Qwen3.8-27B Q8_0 (qwen3.8-27b:instruct)",262144,16384,["text","image"]],["qwen3-0.6b","Qwen3-0.6B Q4_0 (tests)",32768,4096,["text"]],["qwen3.8-27b","Qwen3.8-27B Q8_0",262144,16384,["text","image"]]]'
 [ "$got" = "$want" ] || failed "pi-models.jq gave $got, not $want"
 got="$(printf '%s' "$listing" | infer_models_stdin | jq -f pi-models.jq | jq -c '.providers["mac-local"] |
-  [.baseUrl, .apiKey, .compat.thinkingTokenBudgetField, .compat.thinkingFormat,
-   ([.models[].thinkingLevelMap.high] | unique)]')"
-want='["http://127.0.0.1:'"$INFER_PORT"'/v1","${INFER_API_KEY}","thinking_budget_tokens","chat-template",["xhigh"]]'
+  [.baseUrl, .apiKey, .compat, ([.models[].reasoning] | unique)]')"
+want='["http://127.0.0.1:'"$INFER_PORT"'/v1","${INFER_API_KEY}",{"maxTokensField":"max_tokens"},[false]]'
 [ "$got" = "$want" ] || failed "pi-models.jq's provider settings are $got, not $want"
 got="$(printf '%s' "$listing" | infer_models_stdin | jq -c -f goose-llama-swap.jq |
   jq -c '[.name, .engine, .api_key_env, .base_url, [.models[] | [.name, .context_limit, .max_tokens]]]')"
