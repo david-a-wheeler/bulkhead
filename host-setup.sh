@@ -28,6 +28,16 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 # loosen this later (e.g. a Linux host), but that's not supported today.
 macos_only "host-setup.sh"
 
+# --restart-engine restarts the engine, applying any update to it, even
+# if a model is loaded; that interrupts whoever is using it. Without it,
+# an update waits until nothing's loaded.
+restart_engine=false
+case "${1:-}" in
+  "") ;;
+  --restart-engine) restart_engine=true ;;
+  *) die "usage: $0 [--restart-engine]" ;;
+esac
+
 # Disabled: the check below was added after "ls /Users" failed with
 # ENOENT, which looked like a Full Disk Access problem, but that test was
 # run over an ssh session into the Linux VM, which has no /Users at all
@@ -585,11 +595,11 @@ loaded_models() {
 # it is, every file of it, and say so; rerun this once nothing's loaded.
 # Models unload before the Mac sleeps, and after a while unused.
 infer_loaded=""
-if [ -n "$staged" ] && daemon_loaded "$INFER_LABEL"; then
+if [ -n "$staged" ] && [ "$restart_engine" = false ] && daemon_loaded "$INFER_LABEL"; then
   infer_loaded="$(loaded_models)"
 fi
 infer_deferred=false
-infer_changed=false
+infer_changed="$restart_engine"
 infer_sudoers_changed=false
 if [ -n "$infer_loaded" ]; then
   infer_deferred=true
@@ -600,7 +610,8 @@ if [ -n "$infer_loaded" ]; then
   for f in $staged; do
     echo "  $f" >&2
   done
-  echo "  To apply the change (which restarts the engine), rerun ./host-setup.sh once nothing's loaded." >&2
+  echo "  To apply the change (which restarts the engine), rerun ./host-setup.sh once nothing's loaded," >&2
+  echo "  or now with ./host-setup.sh --restart-engine." >&2
 else
   for f in $staged; do
     sudo mv "$f.new" "$f"
@@ -692,8 +703,9 @@ if [ "$infer_started" = true ]; then
   check_needs_key
 fi
 # Check the sudoers rule when it changes, by restarting the engine
-# without a password, as infer-access.sh does. Nothing's loaded (or the
-# change would have waited), so this disturbs nothing. (sudo -l isn't
+# without a password, as infer-access.sh does. Nothing's loaded (the
+# change would have waited, unless --restart-engine already restarted
+# it), so this disturbs nothing. (sudo -l isn't
 # enough: for an admin, it says yes whether or not the rule works.) -k
 # ignores sudo's cached password for just this command, keeping it for
 # a rerun.

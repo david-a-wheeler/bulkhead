@@ -140,8 +140,10 @@ be malicious and try to send my sensitive data out. So:
 * Releases (decided 2026-10-19): rather than pinning llama.cpp and
   llama-swap forever, which would miss improvements and security
   fixes, `host-setup.sh` installs the newest release of each that's at
-  least `INFER_COOLING_DAYS` (7) old, so others have had time to notice
-  a bad or malicious release. For llama.cpp, that's the newest stable
+  least `INFER_COOLING_DAYS` (4) old, so others have had time to notice
+  a bad or malicious release (7 days until 2026-12-08; I shortened it
+  to 4, as many projects use, to get new models' support sooner). For
+  llama.cpp, that's the newest stable
   `vX.Y.Z` release, then the build (`bNNNNN`) its `nightly-tag.txt`
   names; llama.cpp also publishes a build for nearly every commit, as
   prereleases. Each download is checked against the SHA-256 GitHub
@@ -495,6 +497,11 @@ be malicious and try to send my sensitive data out. So:
     what a child does with process groups before relying on it;
   * status: `curl` to `/health` and llama-swap's `/running`, no root
     needed.
+  * updating the engine: `host-setup.sh` applies an update (and
+    restarts the engine) only when no model is loaded, so it never
+    interrupts work; `./host-setup.sh --restart-engine` restarts it
+    now, applying any update, e.g., to get a model a new llama.cpp
+    supports. llama-swap stops its backend as it exits.
 
 ### Reaching the engine and switching access
 

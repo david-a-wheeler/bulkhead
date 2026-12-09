@@ -327,7 +327,7 @@ In rough order of importance.
 5. **Watch llama.cpp's advisories, and don't let the cooling period
    delay security fixes.** llama.cpp has no private disclosure, so
    fixes appear as public PRs before releases, and the DEF CON work
-   left critical server bugs unpatched for months. Our 7-day cooling
+   left critical server bugs unpatched for months. Our 4-day cooling
    period is good against malicious releases, but it also delays fixes.
    We already have the lever (raising `LLAMA_CPP_MIN` installs a newer
    release); what's missing is a habit or a script that checks the
