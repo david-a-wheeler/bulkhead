@@ -22,6 +22,7 @@
       "$HOME/.local/share/man",
       "$HOME/.local/share/info",
       "$HOME/.local/share/doc",
+      "$HOME/.local/share/pipx",
       "/etc/man_db.conf",
       "/etc/manpath.config",
       "/var/cache/man",

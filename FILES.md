@@ -368,7 +368,9 @@ What each file in this repository does. For what bulkhead is, see
   `apropos`, and `whatis` work in the sandbox) plus `/usr/local/share`
   and the man, info, and doc directories under `/usr/local`, `/opt`, and
   `~/.local/share` for software installed outside the system package
-  manager. Some entries are absent on
+  manager. It also grants `~/.local/share/pipx`, so programs that pipx
+  installed (linked from `~/.local/bin`) can run; it holds their
+  virtual environments, not credentials. Some entries are absent on
   Ubuntu (e.g. `/etc/man_db.conf`, `/usr/man`, `/opt/man`) but cover other
   distributions, because nono silently skips nonexistent paths. The catch:
   a grant applies only if the path exists when the sandbox starts, so a
