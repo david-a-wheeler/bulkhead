@@ -83,6 +83,22 @@ harness's wrapper or config:
   host) over a harness's own permission settings, which the commands
   it runs can bypass.
 
+## Read grants: public data yes, credentials no
+
+We want agents to run publicly available programs and read publicly
+available data, so we add read-only grants for shared directories that
+hold them (e.g., pipx's virtual environments, gem directories, and
+documentation). But we don't grant any path with a significant chance
+of holding private credentials (keys, tokens, passwords), even if most
+of its content is public. Grant the narrowest directory that holds
+only public content, not its parent; e.g., RubyGems keeps your API key
+in `~/.local/share/gem/credentials`, so we grant
+`~/.local/share/gem/ruby` instead of `~/.local/share/gem`. On Linux,
+nono can't deny a file inside a granted directory, so a too-broad
+grant can't be patched later with a deny rule. Check where the tool
+keeps credentials before adding a grant, and record in `FILES.md` any
+known exposure we can't avoid (e.g., `~/.cargo`).
+
 If a change seems to need a per-harness rule, first ask whether it
 belongs in the shared layer, and say so if it can't.
 
