@@ -2,6 +2,11 @@
   "meta": {
     "name": "default"
   },
+  "groups": {
+    "include": [
+      "go_runtime"
+    ]
+  },
   "filesystem": {
     "read": [
       "/tmp",
@@ -23,6 +28,10 @@
       "$HOME/.local/share/info",
       "$HOME/.local/share/doc",
       "$HOME/.local/share/pipx",
+      "$HOME/.local/pipx",
+      "$HOME/.local/share/gem/ruby",
+      "$HOME/.gem/ruby",
+      "/var/lib/gems",
       "/etc/man_db.conf",
       "/etc/manpath.config",
       "/var/cache/man",

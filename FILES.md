@@ -368,9 +368,23 @@ What each file in this repository does. For what bulkhead is, see
   `apropos`, and `whatis` work in the sandbox) plus `/usr/local/share`
   and the man, info, and doc directories under `/usr/local`, `/opt`, and
   `~/.local/share` for software installed outside the system package
-  manager. It also grants `~/.local/share/pipx`, so programs that pipx
-  installed (linked from `~/.local/bin`) can run; it holds their
-  virtual environments, not credentials. Some entries are absent on
+  manager. It also grants programs and libraries that public package
+  managers installed, so you can run them in the sandbox: pipx's virtual
+  environments (`~/.local/share/pipx`, or `~/.local/pipx` in older
+  pipx; the programs are linked from `~/.local/bin`), gems from
+  `gem install --user-install` (`~/.local/share/gem/ruby` and the older
+  `~/.gem/ruby`) and from `sudo gem install` for the system Ruby
+  (`/var/lib/gems`), and nono's own `go_runtime` group (`~/go` and
+  `/usr/local/go`). We grant only the gem directories, not their
+  parents, because RubyGems keeps your API key beside them (e.g.,
+  `~/.local/share/gem/credentials`). For the same reason we don't grant
+  `~/.bundle` or `~/.gemrc`, which can hold private gem servers'
+  credentials. The packs' runtime groups also grant all of `~/.cargo`,
+  where `cargo login` stores your crates.io token
+  (`~/.cargo/credentials.toml`). On Linux nono can't deny a file inside a
+  granted directory, so don't run `cargo login` on a VM; publish from
+  somewhere else, or pass the token for one command in
+  `CARGO_REGISTRY_TOKEN`. Some entries are absent on
   Ubuntu (e.g. `/etc/man_db.conf`, `/usr/man`, `/opt/man`) but cover other
   distributions, because nono silently skips nonexistent paths. The catch:
   a grant applies only if the path exists when the sandbox starts, so a
