@@ -109,6 +109,32 @@ size but generates at about the speed of a dense model with its active size.
   generation is slow: 18.4 tokens/s at Q8_0, 27.0 at UD-Q4_K_M
   (measured; see `local-ai-plan.md`).
 
+### Qwen4-35B-A3B
+
+- Model card: [Qwen/Qwen4-35B-A3B][qwen4]; GGUFs: [ggml-org][qwen4-gguf];
+  announcement: [Hugging Face's blog][qwen4-blog]
+- Checked 2026-12-08 (released 2026-12-03). Apache 2.0. MoE: 35B total,
+  3B active, plus 20B of n-gram embeddings and a 2B MTP module. Reads
+  images. Context 1M tokens. Needs llama.cpp v1.1.1 or later
+  ([PR #33626][llama-33626]).
+- Size: ggml-org's Q8_0 is 49.0 GB in three parts, plus a 0.6 GB vision
+  projector. RAM: about 67 GB at 1M tokens by my estimate, if llama.cpp
+  loads the n-gram table lazily (about 79 GB if not).
+- Pros: in Qwen's own chart [qwen4], far ahead of Qwen3.8-27B on agent
+  work (DeepSWE v1.1 61.8 vs. 42.2; Terminal Bench 4.1 21.2 vs. 5.6),
+  and about even with Qwen3.8-Flash-Next (58.7 and 24.2) at about
+  two-thirds the memory and half the active parameters. Fast.
+- Cons: brand new, so llama.cpp support is too. Its chat template takes
+  only reasoning efforts xhigh, high (the default), low, and off, and
+  fails on others (e.g., "medium"). Flash-Next leads on FrontierCode-AA
+  2.0 (27.1 vs. 16.1).
+- Added to the Mac's `models.local.yaml` on 2026-12-08 as
+  `qwen4-35b-a3b`, with variants `:low`, `:xhigh`, and `:off`, and n-gram
+  drafting only: ggml-org's MTP file changed 2026-12-07, inside our
+  cooldown, and I expect MTP to help a model with so few active
+  parameters less (the entry's comment explains). If it works out, it
+  replaces qwen3.8-flash-next.
+
 ### Laguna S 2.1 (poolside)
 
 - Model card: [poolside/Laguna-S-2.1][laguna]; GGUFs:
@@ -243,6 +269,68 @@ size but generates at about the speed of a dense model with its active size.
   llama.cpp support.
 - Revisit if: llama.cpp supports it and independent evaluations hold
   up at a quant that fits.
+
+### Inkling 2 Mini (Thinking Machines)
+
+- Model card: [thinkingmachines/Inkling-2-Mini][inkling2mini]; GGUFs:
+  [ggml-org][inkling2mini-gguf]
+- Checked 2026-12-08. Apache 2.0. A US lab (San Francisco). Looped
+  MoE: 26.4B total, 3.4B active, and the middle 12 of its 24 layers run
+  three times per token (about 5.4B effective). Reads images. Context
+  up to 1M tokens.
+- Size: ggml-org's Q8_0 is 27.8 GB, plus a 0.35 GB vision projector.
+  RAM: about 37 GB at 262,144 tokens; about 32 KiB of KV cache per
+  token, by my count from its `config.json`.
+- Pros: the best coding scores of the US models that fit (its card:
+  Terminal-Bench 2.1 71.6, in pi; SWE-Bench Pro v2 Hard 77.9); Qwen's own
+  chart has it about even with Qwen3.8-27B. Small and fast.
+- Cons: behind Qwen4-35B-A3B on nearly everything in Qwen's chart. Its
+  card warns of reasoning loops, weak factual recall, and agentic slips
+  (e.g., overwriting files without asking). Looped models are new to
+  llama.cpp (b12600 or later; unsloth's root files need its fork).
+- Added to the Mac's `models.local.yaml` on 2026-12-08 as
+  `inkling-2-mini`, our US model, with effort variants.
+- Configuration (checked 2026-12-08); the card gives almost no advice:
+  - Sampling: the GGUF's metadata sets temperature 1.0, top_p 1.0,
+    min_p 0, and top_k 50, and llama-server uses it. The model's
+    `generation_config.json` sets only temperature 1.0, so Transformers'
+    default top_k of 50 applies there too. [Unsloth][inkling2mini-unsloth]
+    suggests top_k 0 (off); I kept 50.
+  - Effort: its chat template takes `reasoning_effort` none, minimal,
+    low, medium, high (the default), xhigh, or max, mapped to 0.0-0.99
+    [inkling2mini-gguf]; "none" doesn't fully stop reasoning
+    [inkling2mini]. llama.cpp's level probe (`common/jinja/caps.cpp`)
+    passes "none" through, so a `:off` variant gets effort 0.0.
+  - Tools: llama.cpp v1.1.1 has a parser for its template
+    (`common/parsers/inkling.cpp`), and ggml-org's GGUF embeds the
+    template. The template names the tool in each earlier call's
+    header, which is right for this model; SGLang's `drop_name` mode
+    is for another checkpoint [inkling2mini-sglang].
+  - Speculative decoding: the model ships a draft module
+    (`mtp.safetensors`), which unsloth converted for llama.cpp's DSpark
+    drafting; unsloth found 2 drafted tokens fastest
+    [inkling2mini-unsloth]. Not yet tried.
+  - Thinking Machines ran Terminal-Bench 2.1 in pi
+    [inkling2mini-blog], so pi is a tested harness. vLLM's recipe
+    [inkling2mini-vllm] adds nothing for llama.cpp.
+
+### Other US models (checked 2026-12-08)
+
+I looked for US open-weight models for coding and research that fit
+the Mac; Inkling 2 Mini looks best for code [us-labs] [us-compare].
+- NVIDIA Nemotron 3.5 Super-VL 120B-A12B (2026-10-15, OpenMDW, reads
+  images): about 79 GB at 4 bits, and weaker at coding (SWE-bench
+  Verified 71.1, Terminal-Bench 2.1 about 61 [nemotron35]). The next to
+  try if Inkling 2 Mini is weak at research, since a bigger model may
+  know more.
+- Google Gemma 4 31B (2026-04): older, with no SWE-bench score I could
+  find [gemma4].
+- Ai2 Olmo 3.1 32B, Meta Llama 4, OpenAI gpt-oss-120b: reviews put them
+  behind at coding [us-compare] [coding-oss].
+- Arcee Trinity Large (400B) and NVIDIA Nemotron 3 Ultra (550B): too
+  big.
+- Not US: Ornith-1.5 (high coding scores) is DeepReinforce's,
+  post-trained from Qwen3.5 [ornith].
 
 ### gpt-oss-120b (OpenAI)
 
@@ -478,6 +566,22 @@ download those by hand.
 [inkling]: https://thinkingmachines.ai/model-card/inkling-small/ "Inkling-Small model card"
 [techjack]: https://techjacksolutions.com/ai-brief/inkling-small-swebbench-coding-benchmark-factuality-tradeoff/ "Inkling-Small benchmark and factuality trade-off"
 [gpt-oss]: https://huggingface.co/openai/gpt-oss-120b "gpt-oss-120b model card"
+[inkling2mini]: https://huggingface.co/thinkingmachines/Inkling-2-Mini "Inkling 2 Mini model card"
+[inkling2mini-gguf]: https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF "ggml-org Inkling 2 Mini GGUFs"
+[inkling2mini-unsloth]: https://unsloth.ai/docs/models/inkling-2-mini "Unsloth: Inkling 2 Mini guide"
+[inkling2mini-sglang]: https://docs.sglang.io/cookbook/autoregressive/ThinkingMachines/Inkling-2-Mini "SGLang cookbook: Inkling 2 Mini"
+[inkling2mini-vllm]: https://recipes.vllm.ai/thinkingmachines/Inkling-2-Mini "vLLM recipe: Inkling 2 Mini"
+[inkling2mini-blog]: https://thinkingmachines.ai/news/inkling-2-mini/ "Thinking Machines: Inkling 2 Mini"
+[qwen4]: https://huggingface.co/Qwen/Qwen4-35B-A3B "Qwen4-35B-A3B model card, with its benchmark chart"
+[qwen4-gguf]: https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF "ggml-org Qwen4-35B-A3B GGUFs"
+[qwen4-blog]: https://huggingface.co/blog/qwen4 "Hugging Face: Welcome Qwen 4"
+[llama-33626]: https://github.com/ggml-org/llama.cpp/pull/33626 "llama.cpp PR #33626: qwen4_moe support"
+[nemotron35]: https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4 "Nemotron 3.5 Super-VL model card"
+[gemma4]: https://developers.googleblog.com/bring-state-of-the-art-agentic-skills-to-the-edge-with-gemma-4/ "Google: Gemma 4"
+[us-labs]: https://www.layer3labs.io/open-weights/american-open-weight-ai-models "American open-weight AI labs, 2026"
+[us-compare]: https://www.digitalocean.com/community/conceptual-articles/state-of-the-union-open-source-ai "How American open-weight models compare"
+[coding-oss]: https://codewalkers.com/ai-coding-tools/comparisons/best-open-source-models/ "Best open-source models for coding (2026)"
+[ornith]: https://ai-tldr.dev/models/ornith-1-5-397b/ "Ornith-1.5-397B"
 [pinggy]: https://pinggy.io/blog/top_5_local_llm_tools_and_models/ "Best local LLM tools and models: what fits in 128GB"
 [qwen3-06]: https://huggingface.co/Qwen/Qwen3-0.6B "Qwen3-0.6B model card"
 [qwen3-06-gguf]: https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF "ggml-org's Qwen3-0.6B GGUFs"
