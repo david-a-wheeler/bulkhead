@@ -106,6 +106,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/config.sh"
 . "$SCRIPT_DIR/common.sh"
 . "$SCRIPT_DIR/host-models.sh"
+. "$SCRIPT_DIR/host-install.sh"
 
 # This deletes files in MODELS_DIR (e.g., prune --delete), so refuse
 # anything but a plain absolute path below /, e.g., an empty MODELS_DIR
@@ -481,7 +482,7 @@ offer_install() {
     read -r answer || answer=""
     case "$answer" in [Yy]*) exec "$SCRIPT_DIR/install-models.sh" ;; esac
   fi
-  echo "To have the engine serve this, run ./install-models.sh."
+  echo "To have the engine serve this, run ./install-models.sh (or ./host-setup.sh, which does that too)."
 }
 
 [ $# -gt 0 ] || usage
@@ -571,6 +572,14 @@ case "$command" in
     n="$(unused_files | wc -l | tr -d ' ')"
     [ "$n" -eq 0 ] ||
       echo "$n files there aren't used by any model; ./manage-models.sh prune lists them."
+    # The engine serves its own copy of the list (INFER_CONFIG), so say
+    # so if the list changed since that was installed. host-setup.sh,
+    # which installs it next anyway, sets INFER_SETUP to skip this.
+    if [ -z "${INFER_SETUP:-}" ] && command -v launchctl >/dev/null 2>&1 &&
+      { [ ! -e "$INFER_CONFIG" ] || [ -n "$(find "$INFER_MODELS" -newer "$INFER_CONFIG")" ]; }; then
+      echo "The engine doesn't serve models.local.yaml as it is now."
+      offer_install
+    fi
     exit 0
     ;;
   check)

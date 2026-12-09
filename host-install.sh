@@ -2,8 +2,8 @@
 # host-install.sh: what host-setup.sh and install-models.sh share to
 # install the local AI engine's files root-owned (with sudo): where they
 # go, and the staging that checks each one before it replaces the
-# running engine's. manage-models.sh doesn't source this, since it never
-# uses sudo. macOS only. Source this after config.sh, common.sh, and
+# running engine's. manage-models.sh sources it only for these paths;
+# it never uses sudo. macOS only. Source this after config.sh, common.sh, and
 # host-models.sh:
 #   . "$(dirname "$0")/host-install.sh"
 

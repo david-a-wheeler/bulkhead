@@ -274,7 +274,7 @@ echo "== Downloading local AI models into $MODELS_DIR (if missing) =="
 # Near the end, since a download can take a while. The first time, this
 # starts models.local.yaml from initial-models.yaml; see
 # manage-models.sh.
-"$SCRIPT_DIR/manage-models.sh" sync
+INFER_SETUP=1 "$SCRIPT_DIR/manage-models.sh" sync
 
 echo "== Installing the local AI engine (llama.cpp and llama-swap) =="
 # See local-ai-plan.md. llama-swap, which starts llama-server on demand,
