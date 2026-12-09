@@ -244,6 +244,27 @@ size but generates at about the speed of a dense model with its active size.
 - Revisit if: llama.cpp supports it and independent evaluations hold
   up at a quant that fits.
 
+### Inkling 2 Mini (Thinking Machines)
+
+- Model card: [thinkingmachines/Inkling-2-Mini][inkling2mini]; GGUFs:
+  [ggml-org][inkling2mini-gguf]
+- Checked 2026-12-08. Apache 2.0. A US lab (San Francisco). Looped
+  MoE: 26.4B total, 3.4B active, and the middle 12 of its 24 layers run
+  three times per token (about 5.4B effective). Reads images. Context
+  up to 1M tokens.
+- Size: ggml-org's Q8_0 is 27.8 GB, plus a 0.35 GB vision projector.
+  RAM: about 37 GB at 262,144 tokens; about 32 KiB of KV cache per
+  token, by my count from its `config.json`.
+- Pros: the best coding scores of the US models that fit (its card:
+  Terminal-Bench 2.1 71.6, in pi; SWE-Bench Pro v2 Hard 77.9); Qwen's own
+  chart has it about even with Qwen3.8-27B. Small and fast.
+- Cons: behind Qwen4-35B-A3B on nearly everything in Qwen's chart. Its
+  card warns of reasoning loops, weak factual recall, and agentic slips
+  (e.g., overwriting files without asking). Looped models are new to
+  llama.cpp (b12600 or later; unsloth's root files need its fork).
+- Added to the Mac's `models.local.yaml` on 2026-12-08 as
+  `inkling-2-mini`, our US model, with effort variants.
+
 ### gpt-oss-120b (OpenAI)
 
 - Model card: [openai/gpt-oss-120b][gpt-oss]
@@ -478,6 +499,8 @@ download those by hand.
 [inkling]: https://thinkingmachines.ai/model-card/inkling-small/ "Inkling-Small model card"
 [techjack]: https://techjacksolutions.com/ai-brief/inkling-small-swebbench-coding-benchmark-factuality-tradeoff/ "Inkling-Small benchmark and factuality trade-off"
 [gpt-oss]: https://huggingface.co/openai/gpt-oss-120b "gpt-oss-120b model card"
+[inkling2mini]: https://huggingface.co/thinkingmachines/Inkling-2-Mini "Inkling 2 Mini model card"
+[inkling2mini-gguf]: https://huggingface.co/ggml-org/Inkling-2-Mini-GGUF "ggml-org Inkling 2 Mini GGUFs"
 [pinggy]: https://pinggy.io/blog/top_5_local_llm_tools_and_models/ "Best local LLM tools and models: what fits in 128GB"
 [qwen3-06]: https://huggingface.co/Qwen/Qwen3-0.6B "Qwen3-0.6B model card"
 [qwen3-06-gguf]: https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF "ggml-org's Qwen3-0.6B GGUFs"
