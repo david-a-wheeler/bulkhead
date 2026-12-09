@@ -88,11 +88,14 @@ echo "== Installing base packages =="
 # is each compartment's display (see bulkhead-display),
 # wayland-utils' wayland-info tells it your monitor's size, and xwayland
 # and xclip copy what you copy there to your desktop's clipboard.
+# pandoc and poppler-utils (pdftotext) turn downloaded pages and PDFs
+# into text, as agents-AGENTS.md suggests, so agents can read them
+# without a fetch tool of their own.
 apt_get update
 apt_get install -y openssh-server avahi-daemon nftables curl cups \
   qemu-guest-agent git shellcheck make build-essential vim python3 jq \
   ripgrep wl-clipboard speech-dispatcher alsa-utils python3-venv bubblewrap passt \
-  gawk weston wayland-utils xwayland xclip
+  gawk weston wayland-utils xwayland xclip pandoc poppler-utils
 
 echo "== Enabling services =="
 sudo systemctl enable --now ssh avahi-daemon nftables cups qemu-guest-agent
