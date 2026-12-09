@@ -585,8 +585,11 @@ echo "Once the Mac gives this VM access (./infer-access.sh shared), try: compart
 echo "Engine logs: journalctl --user -u 'infer-logs@*'"
 
 echo "== goose (see goose.md) =="
-# The newest goose release that's at least INFER_COOLING_DAYS old, but
-# not older than GOOSE_MIN; or GOOSE_PIN (see config.sh). Not through
+# The newest goose release that's at least INFER_COOLING_DAYS old and
+# whose files we need weren't replaced since (see cooled_release), but
+# not older than GOOSE_MIN; or GOOSE_PIN (see config.sh). We keep what's
+# installed if it's that release or newer (unless pinned), or if we
+# can't choose a release (e.g., GitHub is unreachable). Not through
 # goose's installer, which checks nothing and runs goose unsandboxed
 # (see goose.md). We accept its release file only if it matches the
 # SHA-256 GitHub publishes and wasn't replaced after release (see
@@ -598,17 +601,44 @@ release_tmp="$TMPDIR/goose"
 rm -rf "${release_tmp:?}"
 mkdir -p "$release_tmp"
 cooling_cutoff="$(cooling_cutoff)"
-goose_tag="$(pick_release aaif-goose/goose '^v[0-9]+\.[0-9]+\.[0-9]+$' "$GOOSE_MIN" "$GOOSE_PIN")" ||
-  die "can't choose a goose release (is GitHub reachable?)."
+# The .tar.gz, not the .tar.bz2: same binary, also attested, and it
+# unpacks in about 1 second instead of 9 (measured 2026-11-24).
+goose_file="goose-$(uname -m)-unknown-linux-gnu.tar.gz"
+# The desktop app's file (below), with @VERSION@ for the release's.
+desktop_pattern="goose_@VERSION@_$(dpkg --print-architecture).deb"
 goose_have="$(/usr/local/bin/goose --version 2> /dev/null | tr -d ' ')" || goose_have=""
 goose_have="${goose_have:+v$goose_have}"
-if [ "$goose_have" = "$goose_tag" ]; then
-  echo "goose $goose_tag is already installed."
+if [ "$GOOSE_DESKTOP" = yes ]; then
+  set -- "$goose_file" "$desktop_pattern"
 else
+  set -- "$goose_file"
+fi
+if goose_tag="$(pick_release aaif-goose/goose '^v[0-9]+\.[0-9]+\.[0-9]+$' "$GOOSE_MIN" "$GOOSE_PIN" "$@")"; then
+  :
+elif [ -n "$goose_have" ]; then
+  echo "WARNING: can't choose a goose release (is GitHub reachable?); keeping what's installed." >&2
+  goose_tag=""
+else
+  die "can't choose a goose release (is GitHub reachable?)."
+fi
+# keep_goose WHAT HAVE: true, saying why, if we should keep version HAVE
+# of WHAT (empty if it isn't installed) instead of installing
+# $goose_tag: it's the same, we couldn't choose a release, or HAVE is
+# newer and there's no pin (e.g., when a newer release's files were
+# replaced after we installed them; see cooled_release).
+keep_goose() {
+  if [ -z "$goose_tag" ]; then
+    echo "Not changing $1${2:+ $2}, since we couldn't choose a release."
+  elif [ "$2" = "$goose_tag" ]; then
+    echo "$1 $2 is already installed."
+  elif [ -n "$2" ] && [ -z "$GOOSE_PIN" ] && version_older "$goose_tag" "$2"; then
+    echo "Keeping $1 $2, which is newer than $goose_tag, the newest release we'd install now."
+  else
+    return 1
+  fi
+}
+if ! keep_goose goose "$goose_have"; then
   echo "Downloading, checking, and installing goose $goose_tag${goose_have:+ (replacing $goose_have)}..."
-  # The .tar.gz, not the .tar.bz2: same binary, also attested, and it
-  # unpacks in about 1 second instead of 9 (measured 2026-11-24).
-  goose_file="goose-$(uname -m)-unknown-linux-gnu.tar.gz"
   fetch_asset aaif-goose/goose "$goose_tag" "$goose_file" ||
     die "can't download goose $goose_tag's $goose_file."
   goose_gh_token="$(secrets-client --context "vm-setup.sh: check goose's build" --get GH_PUBLIC_TOKEN)" ||
@@ -642,11 +672,9 @@ if [ "$GOOSE_DESKTOP" != yes ]; then
     sudo rm -rf "${desktop_dir:?}"
     echo "Removed goose's desktop app${desktop_have:+ $desktop_have}."
   fi
-elif [ "$desktop_have" = "$goose_tag" ]; then
-  echo "goose's desktop app $goose_tag is already installed."
-else
+elif ! keep_goose "goose's desktop app" "$desktop_have"; then
   echo "Downloading (about 150 MB), checking, and installing goose's desktop app $goose_tag${desktop_have:+ (replacing $desktop_have)}..."
-  desktop_file="goose_${goose_tag#v}_$(dpkg --print-architecture).deb"
+  desktop_file="$(printf '%s\n' "$desktop_pattern" | sed "s/@VERSION@/${goose_tag#v}/")"
   fetch_asset aaif-goose/goose "$goose_tag" "$desktop_file" ||
     die "can't download goose $goose_tag's $desktop_file."
   goose_gh_token="$(secrets-client --context "vm-setup.sh: check goose's desktop build" --get GH_PUBLIC_TOKEN)" ||

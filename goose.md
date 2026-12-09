@@ -90,7 +90,10 @@ So:
   signed SLSA build provenance attestation from its `release.yml`
   workflow, so `vm-setup.sh` checks that with `gh attestation verify`,
   as well as the SHA-256 GitHub publishes and the cooling period
-  (`INFER_COOLING_DAYS`) we use for the engine's releases.
+  (`INFER_COOLING_DAYS`) we use for the engine's releases. If a
+  release's files were replaced after it was published (e.g., by a
+  rerun of its release workflow), `vm-setup.sh` uses an older release
+  until the new files have gone unchanged for the cooling period.
 
 ## Sources
 

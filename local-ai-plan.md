@@ -151,8 +151,14 @@ be malicious and try to send my sensitive data out. So:
   repositories don't use immutable releases), and that SHA-256 is of
   the current file, so a file is accepted only if it was last changed
   within an hour of its release's publication, or not for the whole
-  cooling period. A floor (`LLAMA_CPP_MIN`, `LLAMA_SWAP_MIN`: the
-  releases we last tested) keeps it from going back to an older
+  cooling period. For llama-swap and goose, we choose the newest
+  release whose files pass that check, so a replaced file makes us
+  install an older release for a while instead of failing. (goose
+  v1.62.0's files were replaced 3 days after release, by a rerun of its
+  release workflow, and that stopped `vm-setup.sh` until we made this
+  change.) `vm-setup.sh` also keeps an installed goose that's newer
+  than the one it'd choose, unless pinned. A floor (`LLAMA_CPP_MIN`,
+  `LLAMA_SWAP_MIN`: the releases we last tested) keeps it from going back to an older
   release, and stops mattering once a newer one is old enough. A pin
   (`*_PIN`) holds back from a release that breaks something, and
   `host-setup.sh` warns while one is set. Going back from the tested

@@ -334,8 +334,8 @@ choose_llama_build() {
 }
 # choose_swap_version: print the llama-swap version (NNN) to install.
 choose_swap_version() {
-  tag="$(pick_release mostlygeek/llama-swap '^v[0-9]+$' "$LLAMA_SWAP_MIN" "$LLAMA_SWAP_PIN")" ||
-    return 1
+  tag="$(pick_release mostlygeek/llama-swap '^v[0-9]+$' "$LLAMA_SWAP_MIN" "$LLAMA_SWAP_PIN" \
+    'llama-swap_@VERSION@_darwin_arm64.tar.gz')" || return 1
   echo "${tag#v}"
 }
 # choose_sd_tag: print the stable-diffusion.cpp release to install (see

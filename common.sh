@@ -219,57 +219,103 @@ version_older() {
   jq -en --arg a "$1" --arg b "$2" \
     'def v: ltrimstr("v") | split(".") | map(tonumber); ($a | v) < ($b | v)' >/dev/null
 }
-# cooled_release REPO TAG_REGEX: print the tag of the newest release
-# (not a draft or prerelease) whose tag matches TAG_REGEX (which must
-# start with ^v) and that's at least INFER_COOLING_DAYS old, or nothing
-# if none of the 20 newest matching tags is. It lists the tags, then
-# gets their releases one at a time, newest first. Listing releases
-# instead is far slower: llama.cpp publishes a prerelease for nearly
-# every commit, so each page of 100 releases is about 8 MB and took 2
-# minutes (2026-10-19).
+# cooled_release REPO TAG_REGEX [FILE...]: print the tag of the newest
+# release (not a draft or prerelease) whose tag matches TAG_REGEX (which
+# must start with ^v), that's at least INFER_COOLING_DAYS old, and that
+# has each release file FILE unreplaced (see asset_replaced); or nothing
+# if none of the 20 newest matching tags is. In a FILE, @VERSION@ stands
+# for the tag without its "v". It says which releases it skips for their
+# files, since then it picks an older release than you might expect. It
+# lists the tags, then gets their releases one at a time, newest first.
+# Listing releases instead is far slower: llama.cpp publishes a
+# prerelease for nearly every commit, so each page of 100 releases is
+# about 8 MB and took 2 minutes (2026-10-19).
 cooled_release() {
-  github_api "$1/git/matching-refs/tags/v" > "$release_tmp/tags.json" || return 1
-  tags="$(jq -r --arg re "$2" '
+  cr_repo="$1"
+  cr_regex="$2"
+  shift 2
+  github_api "$cr_repo/git/matching-refs/tags/v" > "$release_tmp/tags.json" || return 1
+  tags="$(jq -r --arg re "$cr_regex" '
     [.[].ref | ltrimstr("refs/tags/") | select(test($re))]
     | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | reverse | .[:20][]' \
     "$release_tmp/tags.json")" || return 1
   for tag in $tags; do
     code="$(curl -sSL -o "$release_tmp/release.json" -w '%{http_code}' \
       -H 'Accept: application/vnd.github+json' \
-      "https://api.github.com/repos/$1/releases/tags/$tag")" || return 1
+      "https://api.github.com/repos/$cr_repo/releases/tags/$tag")" || return 1
     case "$code" in
       200) ;;
       404) continue ;; # A tag without a release.
       *) return 1 ;;
     esac
-    if jq -e --arg cutoff "$cooling_cutoff" \
-        '((.draft or .prerelease) | not) and .published_at <= $cutoff' \
-        "$release_tmp/release.json" >/dev/null; then
+    jq -e --arg cutoff "$cooling_cutoff" \
+      '((.draft or .prerelease) | not) and .published_at <= $cutoff' \
+      "$release_tmp/release.json" >/dev/null || continue
+    cr_usable=yes
+    for cr_file in "$@"; do
+      cr_file="$(printf '%s\n' "$cr_file" | sed "s/@VERSION@/${tag#v}/g")"
+      if ! jq -e --arg n "$cr_file" 'any(.assets[]; .name == $n)' \
+          "$release_tmp/release.json" >/dev/null; then
+        echo "Skipping $cr_repo $tag: it has no $cr_file." >&2
+        cr_usable=no
+        break
+      fi
+      cr_replaced="$(asset_replaced "$release_tmp/release.json" "$cr_file")"
+      if [ -n "$cr_replaced" ]; then
+        echo "Skipping $cr_repo $tag: its $cr_file was replaced at $cr_replaced, after the release was published; we'll accept it once it's gone unchanged for $INFER_COOLING_DAYS days." >&2
+        cr_usable=no
+        break
+      fi
+    done
+    if [ "$cr_usable" = yes ]; then
       echo "$tag"
       return 0
     fi
   done
 }
-# pick_release REPO TAG_REGEX MIN PIN: print the release tag to install:
-# the newest one that's old enough (see cooled_release), but not one
-# older than MIN; or PIN, if set.
+# pick_release REPO TAG_REGEX MIN PIN [FILE...]: print the release tag to
+# install: the newest one that's old enough and has each FILE unreplaced
+# (see cooled_release), but not one older than MIN; or PIN, if set.
 pick_release() {
-  if cooled="$(cooled_release "$1" "$2")"; then
-    if [ -z "$cooled" ] || { [ -n "$3" ] && version_older "$cooled" "$3"; }; then
-      cooled="$3"
+  pr_repo="$1"
+  pr_regex="$2"
+  pr_min="$3"
+  pr_pin="$4"
+  shift 4
+  if cooled="$(cooled_release "$pr_repo" "$pr_regex" "$@")"; then
+    if [ -z "$cooled" ] || { [ -n "$pr_min" ] && version_older "$cooled" "$pr_min"; }; then
+      cooled="$pr_min"
     fi
   else
     # Can't reach GitHub; a pin needs it only to install.
-    [ -n "$4" ] || return 1
+    [ -n "$pr_pin" ] || return 1
     cooled=""
   fi
-  if [ -n "$4" ]; then
-    echo "WARNING: $1 is pinned to $4${cooled:+ (without it, the choice would be $cooled)}. Clear the pin in config.sh when you can." >&2
-    echo "$4"
+  if [ -n "$pr_pin" ]; then
+    echo "WARNING: $pr_repo is pinned to $pr_pin${cooled:+ (without it, the choice would be $cooled)}. Clear the pin in config.sh when you can." >&2
+    echo "$pr_pin"
   else
     [ -n "$cooled" ] || return 1
     echo "$cooled"
   fi
+}
+# asset_replaced RELEASE_JSON NAME: print when release file NAME, in the
+# release GitHub describes in file RELEASE_JSON, was last changed, if
+# that's too recent to trust; otherwise print nothing. Anyone with write
+# access to the repository (or a stolen token) can replace a release's
+# files at any time, and GitHub computes its published SHA-256 from
+# whatever file is there now. So an old release doesn't mean an old
+# file, and the cooling period alone wouldn't stop a file swapped in
+# yesterday. We trust a file only if it was last changed within an hour
+# of its release's publication (the normal upload), or hasn't changed
+# for the whole cooling period. A rerun of a project's release workflow
+# also replaces files (e.g., goose v1.62.0's, 3 days after release), so
+# this mostly skips harmless rebuilds, but we can't tell those apart.
+asset_replaced() {
+  jq -r --arg n "$2" --arg cutoff "$cooling_cutoff" '
+    (.published_at | fromdateiso8601 + 3600 | todateiso8601) as $upload_window
+    | .assets[] | select(.name == $n) | .updated_at
+    | if . <= $upload_window or . <= $cutoff then empty else . end' "$1"
 }
 # fetch_asset REPO TAG NAME: download release TAG's file NAME into
 # $release_tmp, checked against the SHA-256 GitHub publishes for it.
@@ -283,17 +329,9 @@ fetch_asset() {
       return 1
       ;;
   esac
-  # Anyone with write access to the repository (or a stolen token) can
-  # replace a release's files at any time, and GitHub computes the
-  # SHA-256 above from whatever file is there now. So an old release
-  # doesn't mean an old file, and the cooling period alone wouldn't stop
-  # a file swapped in yesterday. Accept a file only if it was last
-  # changed within an hour of its release's publication (the normal
-  # upload), or hasn't changed for the whole cooling period.
-  replaced="$(jq -r --arg n "$3" --arg cutoff "$cooling_cutoff" '
-    (.published_at | fromdateiso8601 + 3600 | todateiso8601) as $upload_window
-    | .assets[] | select(.name == $n) | .updated_at
-    | if . <= $upload_window or . <= $cutoff then empty else . end' "$release_tmp/release.json")"
+  # Check again, even if cooled_release did: a pin or MIN skips that
+  # check, and the file can change in between (see asset_replaced).
+  replaced="$(asset_replaced "$release_tmp/release.json" "$3")"
   if [ -n "$replaced" ]; then
     echo "ERROR: $3 in $1 $2 was replaced at $replaced, after its release was published; not using it." >&2
     return 1
