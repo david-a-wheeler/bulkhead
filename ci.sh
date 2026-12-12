@@ -104,6 +104,11 @@ render_template infer-watch-hook.template.sh "$tmp/infer-watch-hook" \
 for f in infer-models infer-logs infer-watch-hook; do
   { dash -n "$tmp/$f" && shellcheck "$tmp/$f"; } || failed "$f"
 done
+# An empty filter (e.g., after a crash during setup) says so.
+: > "$tmp/empty"
+sed "s|^FILTER=.*|FILTER=\"$tmp/empty\"|" "$tmp/infer-models" > "$tmp/infer-models-e"
+echo '{"data": []}' | sh "$tmp/infer-models-e" --stdin 2>&1 | grep -q "infer-models.*empty; run ./vm-setup.sh" ||
+  failed "infer-models with an empty filter"
 INFER_LABEL=test.label MACOS_INFER_USER=_infer INFER_START=/s INFER_PROFILE=/p SWAP_BIN=/b INFER_CONFIG=/c
 render_template infer.template.plist "$tmp/infer.plist" \
   INFER_LABEL MACOS_INFER_USER INFER_START INFER_PROFILE SWAP_BIN INFER_CONFIG INFER_PORT
@@ -234,6 +239,7 @@ wsenv() {
   env -u CLAUDE_CONFIG_DIR -u BULKHEAD_COMPARTMENT -u XDG_STATE_HOME -u XDG_CONFIG_HOME -u NONO_LOG_FILE HOME="$fh" XDG_RUNTIME_DIR=/run/user/9 \
     BULKHEAD_VIEW=full \
     BULKHEAD_COMPARTMENT_PATHS="$SCRIPT_DIR/compartment-paths" BULKHEAD_LIB_DIR="$SCRIPT_DIR" \
+    BULKHEAD_NETNS_RESOLV="$SCRIPT_DIR/netns-resolv.conf" \
     BULKHEAD_WORKSPACE_FORBIDDEN="$SCRIPT_DIR/workspace-forbidden" "$@"
 }
 # run_ws DIR COMMAND [ARG...]: run one of this repo's scripts in DIR.
@@ -961,6 +967,23 @@ if command -v flock > /dev/null; then
   left="$(cd "$sb" && echo demo/* out/* other/*)"
   [ "$left" = "demo/live demo/nolock out/* other/old" ] || failed "tests/report.sh: a pass left $left"
 fi
+
+step "missing or empty installed files (e.g., after a crash during setup)"
+# Each stops the launch, naming the file, before anything obscure fails.
+: > "$tmp/empty"
+mkdir -p "$tmp/elib" "$fh/projects/p9"
+for v in BULKHEAD_COMPARTMENT_PATHS="$tmp/empty" BULKHEAD_NETNS_RESOLV="$tmp/empty" BULKHEAD_LIB_DIR="$tmp/elib"; do
+  (cd "$fh/projects/p9" && wsenv "$v" "$SCRIPT_DIR/bulkhead-compartment" --dry-run cmd 2>&1) |
+    grep -q "missing or empty, so not starting; run ./vm-setup.sh" || failed "bulkhead-compartment with $v"
+done
+(cd "$fh/projects/p9" && wsenv BULKHEAD_WORKSPACE_FORBIDDEN="$tmp/empty" "$SCRIPT_DIR/bulkhead-workspace" key 2>&1) |
+  grep -q "missing, empty, or unreadable" || failed "bulkhead-workspace with an empty workspace-forbidden"
+cp pi-next-steps.js pi-prose-style.js "$tmp/elib/"
+: > "$tmp/elib/pi-models.jq"
+(cd "$fh/projects/p9" && wsenv BULKHEAD_LIB_DIR="$tmp/elib" "$SCRIPT_DIR/compart" pi 2>&1) |
+  grep -q "pi-models.jq is missing or empty; run ./vm-setup.sh" || failed "compart pi with an empty pi-models.jq"
+(cd "$fh/projects/p9" && wsenv BULKHEAD_LIB_DIR="$tmp/elib" "$SCRIPT_DIR/compart" goose 2>&1) |
+  grep -q "goose-llama-swap.jq is missing or empty" || failed "compart goose without goose-llama-swap.jq"
 
 step "compart (usage and unknown harnesses)"
 ./compart --help | grep -q '^Usage: compart HARNESS' || failed "compart --help"

@@ -58,4 +58,10 @@ case "$*" in
   *) echo "Usage: infer-models [--stdin | --url]" >&2; exit 2 ;;
 esac
 
+# Empty (e.g., after a crash while vm-setup.sh ran), jq would just say
+# "Top-level program not given".
+[ -s "$FILTER" ] || {
+  echo "infer-models: $FILTER is missing or empty; run ./vm-setup.sh to reinstall it." >&2
+  exit 1
+}
 printf '%s' "$listing" | jq --arg url "$URL" -f "$FILTER"

@@ -94,6 +94,17 @@ if [ -n "${BULKHEAD_NO_COMPARTMENT:-}" ] && ! "$tidy_only"; then
 fi
 
 paths_file="${BULKHEAD_COMPARTMENT_PATHS:-/usr/local/libexec/bulkhead/compartment-paths}"
+resolv_file="${BULKHEAD_NETNS_RESOLV:-/usr/local/libexec/bulkhead/netns-resolv.conf}"
+keyring="${BULKHEAD_LIB_DIR:-/usr/local/libexec/bulkhead}/new-session-keyring"
+# What vm-setup.sh installs for us. Missing or empty (e.g., after a
+# crash while it ran), each would make a compartment fail obscurely, or
+# (compartment-paths) quietly share what should be private.
+for f in "$paths_file" "$resolv_file" "$keyring"; do
+  [ -s "$f" ] || {
+    echo "bulkhead-compartment: $f is missing or empty, so not starting; run ./vm-setup.sh to reinstall it." >&2
+    exit 1
+  }
+done
 here="$(pwd -P)"
 ws="$(dirname "$0")/bulkhead-workspace"
 key="$("$ws" key)"
@@ -329,7 +340,7 @@ set -- "$@" --setenv TMPDIR "$tmp"
 # We bind over the file /etc/resolv.conf resolves to (on Ubuntu,
 # systemd-resolved's stub file).
 resolv="$(readlink -f /etc/resolv.conf)"
-set -- "$@" --ro-bind "${BULKHEAD_NETNS_RESOLV:-/usr/local/libexec/bulkhead/netns-resolv.conf}" "$resolv"
+set -- "$@" --ro-bind "$resolv_file" "$resolv"
 # tidy PATH: before we bind the ro PATH inside a private path, tidy
 # what's at PATH in the compartment's copy. A bind leaves an empty
 # placeholder there (bwrap makes one to mount over), which the harness
@@ -388,7 +399,7 @@ while read -r kind path; do
   esac
 done < "$paths_file"
 ! "$tidy_only" || exit 0
-set -- "$@" --chdir "$here" -- "${BULKHEAD_LIB_DIR:-/usr/local/libexec/bulkhead}/new-session-keyring"
+set -- "$@" --chdir "$here" -- "$keyring"
 i=0
 while [ "$i" -lt "$ncmd" ]; do
   set -- "$@" "$1"
