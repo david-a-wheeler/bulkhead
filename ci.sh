@@ -453,7 +453,7 @@ done
 # outbox read-write, and local ports), and bulkhead-compartment's.
 d1="$fhp/projects/p1.dossier"
 [ -d "$d1/inbox" ] && [ -d "$d1/outbox" ] || failed "prepare made inbox and outbox"
-for f in local-ports expose-ports; do
+for f in local-ports expose-ports forward-ports env; do
   grep -q '^#' "$d1/policy/$f" && ! grep -q '^[^#]' "$d1/policy/$f" ||
     failed "prepare made a commented $f"
 done
@@ -498,6 +498,107 @@ for bad in 80x 0 010 65536 3000-3002 ' 8089' '8089 # web'; do
 done
 cp "$wst/local-ports" "$d1/policy/local-ports"
 cp "$wst/expose-ports" "$d1/policy/expose-ports"
+
+# The rest of the workspace policy (see compartments.md, "Workspace
+# policy"). forward-ports: pasta forwards each VM port in, and nono
+# opens it; not in the ephemeral range, nor a port the agent serves on.
+for f in forward-ports env approvals; do
+  cp "$d1/policy/$f" "$wst/$f"
+done
+echo 5432 >> "$d1/policy/forward-ports"
+[ "$(cargs "$fh/projects/p1")" = "--nono-profile|bulkhead-claude|--forward-port|5432|$nono_head|--extends|bulkhead-broad|$inout|--open-port|5432|--|claude|" ] ||
+  failed "compart: forward-ports: $(cargs "$fh/projects/p1")"
+for bad in 80x 40000; do
+  cp "$wst/forward-ports" "$d1/policy/forward-ports"
+  echo "$bad" >> "$d1/policy/forward-ports"
+  [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted '$bad' in forward-ports"
+done
+cp "$wst/forward-ports" "$d1/policy/forward-ports"
+echo 5432 >> "$d1/policy/forward-ports"
+echo 5432 >> "$d1/policy/local-ports"
+[ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted a port in both forward-ports and local-ports"
+cp "$wst/forward-ports" "$d1/policy/forward-ports"
+cp "$wst/local-ports" "$d1/policy/local-ports"
+# env: each NAME=VALUE, as is, in the session's environment.
+mkdir -p "$wst/ebin"
+printf '#!/bin/sh\nprintf "%%s|" "P=${PGHOST-unset}" "F=${FOO-unset}"\n' > "$wst/ebin/anon-access"
+chmod 755 "$wst/ebin/anon-access"
+eargs() { (cd "$fh/projects/p1" && wsenv PATH="$wst/ebin:$PATH" "$SCRIPT_DIR/compart" claude 2> /dev/null); }
+printf 'PGHOST=127.0.0.1\n# a comment\nFOO=a b=c $HOME\n' >> "$d1/policy/env"
+[ "$(eargs)" = 'P=127.0.0.1|F=a b=c $HOME|' ] || failed "compart: env: $(eargs)"
+for bad in NONO_PROFILE=x BULKHEAD_VIEW=full 1A=b A-B=c noequals =x; do
+  cp "$wst/env" "$d1/policy/env"
+  printf '%s\n' "$bad" >> "$d1/policy/env"
+  [ -z "$(eargs)" ] || failed "compart accepted '$bad' in env"
+done
+cp "$wst/env" "$d1/policy/env"
+# approvals: prepare's says ask; none turns off Claude's prompts (and
+# its one-time question), but not under ~/sensitive.
+[ "$(grep -v '^#' "$d1/policy/approvals")" = ask ] || failed "prepare made approvals ask"
+sed 's/^ask$/none/' "$wst/approvals" > "$d1/policy/approvals"
+skip_prompt='{"skipDangerousMode''PermissionPrompt":true}'
+[ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|bulkhead-claude|$nono_head|--extends|bulkhead-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
+  failed "compart: approvals none: $(cargs "$fh/projects/p1" x)"
+for bad in yes 'none
+ask'; do
+  printf '%s\n' "$bad" > "$d1/policy/approvals"
+  [ -z "$(cargs "$fh/projects/p1")" ] || failed "compart accepted approvals '$bad'"
+done
+cp "$wst/approvals" "$d1/policy/approvals"
+ds1="$fhp/sensitive/s1.dossier"
+mkdir -p "$ds1/policy"
+echo none > "$ds1/policy/approvals"
+[ -z "$(cargs "$fh/sensitive/s1")" ] || failed "compart accepted approvals none under ~/sensitive"
+rm "$ds1/policy/approvals"
+# nono-profile.json: nono's profile is that file, extending the
+# harness's, and the compartment sees it; nono must be able to read it.
+mkdir -p "$wst/nbin"
+printf '#!/bin/sh\nexit 0\n' > "$wst/nbin/nono"
+chmod 755 "$wst/nbin/nono"
+echo '{}' > "$d1/policy/nono-profile.json"
+nx="$d1/policy/nono-profile.json"
+out="$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$SCRIPT_DIR/compart" claude 2> /dev/null)"
+[ "$out" = "--nono-extra|$nx|--nono-profile|bulkhead-claude|nono|run|--profile|$nx|--extends|bulkhead-claude|--allow-cwd|--extends|bulkhead-loopback|--extends|bulkhead-broad|$inout|--|claude|" ] ||
+  failed "compart: nono-profile.json: $out"
+printf '#!/bin/sh\nexit 1\n' > "$wst/nbin/nono"
+[ -z "$(cd "$fh/projects/p1" && wsenv PATH="$wst/bin:$wst/nbin:$PATH" "$SCRIPT_DIR/compart" claude 2> /dev/null)" ] ||
+  failed "compart used a nono-profile.json nono can't read"
+rm "$nx"
+printf '#!/bin/sh\necho %s\n' "'{\"filesystem\":{\"grants\":[]}}'" > "$wst/nbin/nono"
+(cd "$fh/projects/p1/sub" && wsenv PATH="$wst/nbin:$PATH" "$SCRIPT_DIR/bulkhead-compartment" --dry-run \
+  --nono-profile bulkhead-claude --nono-extra /x/policy/nono-profile.json cmd) | tr '\n' '|' |
+  grep -qF -- "|--ro-bind|/x/policy/nono-profile.json|/x/policy/nono-profile.json|" ||
+  failed "compartment binds nono-profile.json read-only"
+(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bulkhead-compartment" --dry-run \
+  --nono-extra x.json cmd) > /dev/null 2>&1 && failed "compartment took a relative --nono-extra"
+# compart policy: show, add, remove, and set, each saying what it did.
+pol() { (cd "$fh/projects/p1" && wsenv "$SCRIPT_DIR/compart" policy "$@"); }
+pol add forward-ports 5432 2>&1 | grep -q "added 5432 to forward-ports" || failed "compart policy add"
+[ "$(grep -c '^5432$' "$d1/policy/forward-ports")" = 1 ] || failed "compart policy add: file"
+pol add forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy add, again"
+[ "$(grep -c '^5432$' "$d1/policy/forward-ports")" = 1 ] || failed "compart policy add, again: file"
+pol add local-ports 5432 > /dev/null 2>&1 && failed "compart policy added a forwarded port to local-ports"
+pol add forward-ports 40000 > /dev/null 2>&1 && failed "compart policy forwarded an ephemeral port"
+pol add forward-ports 80x > /dev/null 2>&1 && failed "compart policy added a bad port"
+pol add env PGHOST=localhost 2> /dev/null && pol add env PGHOST=127.0.0.1 2> /dev/null ||
+  failed "compart policy add env"
+[ "$(grep -v '^#' "$d1/policy/env")" = PGHOST=127.0.0.1 ] || failed "compart policy add env: a name's new value replaces its old"
+pol add env NONO_X=1 > /dev/null 2>&1 && failed "compart policy added NONO_X to env"
+pol add nono-profile.json x > /dev/null 2>&1 && failed "compart policy added to nono-profile.json"
+pol set approvals none 2>&1 | grep -q "without asking" || failed "compart policy set approvals none"
+[ "$(grep -v '^#' "$d1/policy/approvals")" = none ] || failed "compart policy set approvals: file"
+pol set approvals maybe > /dev/null 2>&1 && failed "compart policy set approvals maybe"
+out="$(pol 2> /dev/null)"
+for want in "approvals          none" "forward-ports      5432" "env                PGHOST=127.0.0.1" "nono-profile.json  (none)"; do
+  printf '%s\n' "$out" | grep -qF -- "$want" || failed "compart policy: shows '$want': $out"
+done
+pol remove forward-ports 5432 2>&1 | grep -q "removed 5432" || failed "compart policy remove"
+pol remove forward-ports 5432 2>&1 | grep -q "nothing to do" || failed "compart policy remove, again"
+pol remove env PGHOST 2> /dev/null || failed "compart policy remove env"
+for f in forward-ports env approvals; do
+  grep -q '^#' "$d1/policy/$f" || failed "compart policy kept $f's comments"
+  cp "$wst/$f" "$d1/policy/$f"
+done
 
 # compart's display (bulkhead-display). The title names the workspace,
 # with only plain characters, since it goes into weston.ini.

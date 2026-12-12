@@ -33,7 +33,14 @@
 # DIR, which holds the compartment's own display socket, read-only, at
 # the same path.
 #
-# Usage: bulkhead-compartment [--dry-run] [--forward-port PORT]...
+# --nono-extra FILE (compart passes the dossier's
+# policy/nono-profile.json, which nono's sandbox adds to the harness's
+# profile) adds what FILE grants to what the compartment sees, as it
+# does for --nono-profile's grants, and binds FILE itself read-only, so
+# nono can read it there. nono grants the agent none of the dossier.
+#
+# Usage: bulkhead-compartment [--dry-run] [--nono-profile PROFILE]
+#          [--nono-extra FILE] [--forward-port PORT]...
 #          [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...]
 #        bulkhead-compartment --tidy
 # --dry-run prints the compartment's key and the pasta and bwrap
@@ -45,9 +52,10 @@
 # BULKHEAD_NO_COMPARTMENT=1.
 set -eu
 
-usage="Usage: bulkhead-compartment [--dry-run] [--nono-profile PROFILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or bulkhead-compartment --tidy"
+usage="Usage: bulkhead-compartment [--dry-run] [--nono-profile PROFILE] [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or bulkhead-compartment --tidy"
 dry_run=false
 nono_profile=""
+nono_extra=""
 tidy_only=false
 forward=""
 expose=""
@@ -61,12 +69,17 @@ while [ "$#" -gt 0 ]; do
       nono_profile="$2"
       shift
       ;;
-    --display-dir)
+    --display-dir | --nono-extra)
       [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
       case "$2" in
-        /*) display_dir="$2" ;;
-        *) echo "bulkhead-compartment: --display-dir needs an absolute path, not $2" >&2; exit 2 ;;
+        /*) ;;
+        *) echo "bulkhead-compartment: $1 needs an absolute path, not $2" >&2; exit 2 ;;
       esac
+      if [ "$1" = --display-dir ]; then
+        display_dir="$2"
+      else
+        nono_extra="$2"
+      fi
       shift
       ;;
     --forward-port | --expose-port)
@@ -186,7 +199,21 @@ if [ -n "$nono_profile" ]; then
     echo "bulkhead-compartment: can't find out what nono's $nono_profile grants, so not starting." >&2
     exit 1
   fi
-  grants="$(printf '%s\n' "$grants" | LC_ALL=C sort -k 3)"
+  # FILE alone resolves to nono's defaults plus what it names, all of
+  # which the harness's profile (which extends nono's "default") grants
+  # anyway, or which nono's sandbox will add. Where both grant a path,
+  # read sorts first, so a write grant's private copy is mounted last.
+  if [ -n "$nono_extra" ]; then
+    if ! manifest="$(nono profile show "$nono_extra" --format manifest 2> /dev/null)" ||
+      ! extra="$(printf '%s' "$manifest" |
+        jq -r '(.filesystem.grants // error("no grants")) | .[] | "\(.access) \(.type) \(.path)"')"; then
+      echo "bulkhead-compartment: can't find out what nono's $nono_extra grants, so not starting." >&2
+      exit 1
+    fi
+    grants="$grants
+$extra"
+  fi
+  grants="$(printf '%s\n' "$grants" | LC_ALL=C sort -u | LC_ALL=C sort -s -k 3)"
 fi
 
 # Build bwrap's arguments after the command, then rotate the command to
@@ -285,6 +312,8 @@ done
 # anyway. A directory, not the socket, since a new weston launcher makes
 # a new socket.
 [ -z "$display_dir" ] || set -- "$@" --ro-bind "$display_dir" "$display_dir"
+# The workspace's nono-profile.json, for nono (see --nono-extra).
+[ -z "$nono_extra" ] || set -- "$@" --ro-bind "$nono_extra" "$nono_extra"
 # glibc tries nscd's socket on every user or group lookup, then reads
 # /etc/passwd itself. That socket doesn't exist, and nono reports each
 # connect it blocks, so every session would end with a useless warning.

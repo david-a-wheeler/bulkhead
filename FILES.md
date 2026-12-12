@@ -183,9 +183,11 @@ What each file in this repository does. For what bulkhead is, see
   dossier, and (for now) moves older layouts in; `orphans` lists
   dossiers whose workspace is gone (`vm-setup.sh` warns about them).
   Move a workspace's dossier with it, using `mv`. The dossier's
-  `policy/local-ports` (ports on the agent's own loopback) and
-  `policy/expose-ports` (ports you can also reach from the VM) are one
-  port number per line; `compart` reads them.
+  `policy/` says what you let the workspace's agents do beyond the
+  defaults (ports on their own loopback, ports you can reach, VM
+  services they can reach, environment variables, approvals, and a nono
+  profile); `prepare` creates its files, with comments, and `compart`
+  reads them (see compartments.md, "Workspace policy").
 - `bulkhead-compartment`: runs a command in its directory's
   compartment using bubblewrap, so one project's agent can't leave
   anything for another's to read or run: each compartment gets a
@@ -197,9 +199,12 @@ What each file in this repository does. For what bulkhead is, see
   under pasta (from `passt`), so each run gets its own network
   namespace: its own loopback, a route out, and DNS through the VM's
   resolver, but no VM ports except each `--forward-port` (e.g.,
-  `compart pi`'s for the local AI engine). Each `--expose-port` (from
-  the dossier's `expose-ports`) has pasta forward that port from the
-  VM's `127.0.0.1` to the agent. It fails rather than run without a
+  `compart pi`'s for the local AI engine, or the dossier's
+  `forward-ports`). Each `--expose-port` (from the dossier's
+  `expose-ports`) has pasta forward that port from the VM's
+  `127.0.0.1` to the agent. `--nono-extra FILE` (the dossier's
+  `nono-profile.json`) adds what FILE grants to the compartment's
+  view. It fails rather than run without a
   compartment; `BULKHEAD_NO_COMPARTMENT=1` skips it.
   `tests/compartment-test.sh` (run by hand, outside nono) checks it.
 - `bulkhead-display`: gives a compartment its own display, a nested
@@ -261,13 +266,17 @@ What each file in this repository does. For what bulkhead is, see
   `--extends bulkhead-broad` outside `~/sensitive`, `--log-file` with the workspace's log (so nono's
   warnings don't land on the harness's screen; `nono.log` is rotated to
   `nono.log.1` at launch once it passes 1 MB), the dossier's `inbox/`
-  (read-only) and `outbox/` (read-write), and an `--open-port` for each
-  of its local and exposed ports. It runs `bulkhead-git-check` before
+  (read-only) and `outbox/` (read-write), and what the dossier's
+  `policy/` allows (ports, VM services, environment variables, no
+  approvals, and a nono profile; see compartments.md, "Workspace
+  policy"). It runs `bulkhead-git-check` before
   the session, and all of `compart check`'s checks after it.
   `compart check` runs a launch's checks (the dossier, port lists, and
   git settings), and checks that git's safety settings are in your
   environment and that no dossier is orphaned, but starts nothing.
-  `compart dossier` prints the workspace's dossier. `compart sh COMMAND...` runs COMMAND
+  `compart dossier` prints the workspace's dossier. `compart policy`
+  shows the workspace's policy, and changes it (`add`, `remove`, and
+  `set approvals`). `compart sh COMMAND...` runs COMMAND
   in the workspace's compartment, under the same shared policy (with
   `bulkhead-sh`), or your `$SHELL` with no COMMAND, e.g., to run code
   an agent wrote (`compart sh make test`), to see what an agent sees,

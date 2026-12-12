@@ -41,7 +41,8 @@ An agent in a compartment **can**:
   in the dossier's `policy/local-ports`, or on ports you list in
   `policy/expose-ports` to let you reach them from the VM.
 - Reach a VM port its harness needs (e.g., `compart pi`'s local AI
-  engine tunnel), and only that one.
+  engine tunnel), or that you list in `policy/forward-ports` (see
+  "Workspace policy"), and only those.
 - Show GUI programs (Wayland only) in its own window on your desktop,
   titled with the compartment's name, when you start it from a
   terminal on that desktop (see "GUI programs").
@@ -62,8 +63,8 @@ An agent in a compartment **can't**:
 - Reach your desktop session: its clipboard, other windows, input, or
   screen. Its GUI programs show only inside its own `weston` window.
 - See or reach the VM's local services (e.g., sshd, or other agents'
-  servers). It has its own
-  loopback, and `/proc/self/net` lists only its own sockets.
+  servers), except those you list in `policy/forward-ports`. It has
+  its own loopback, and `/proc/self/net` lists only its own sockets.
 - See the VM's other processes: it has its own PID namespace.
 - Use abstract Unix sockets at all: nono's socket mediation denies
   them (each compartment's network namespace already kept them apart).
@@ -302,7 +303,7 @@ binds its grants at start, so a directory made later stays denied.
 | `workspace` | none | `DIR`'s real path when last launched |
 | `state/` | read-write, through bwrap's binds only | the harness's private files (e.g., `~/.claude`) |
 | `logs/` | none | `nono.log` and its one rotated copy; `sessions.lock` (see "Snapshots") |
-| `policy/` | none | your settings for the workspace: `local-ports` and `expose-ports` |
+| `policy/` | none | what you let its agents do beyond the defaults (see "Workspace policy") |
 | `git/` | none | `approved`: the repositories' git settings you've approved (see `bulkhead-git-check`) |
 | `snapshots/` | none | snapshots of the workspace's tracked files (see "Snapshots") |
 | `inbox/` | read-only (nono `--read`) | files you give the agent |
@@ -508,6 +509,185 @@ that the agent controls everything that server sends you:
   other `localhost` ports. Browsers' same-origin rules keep it from
   reading their replies, but not from sending them.
 - Treat its downloads as you'd treat any untrusted download.
+
+### Workspace policy
+
+Each workspace's dossier has a `policy/` directory: what you let its
+agents do beyond the shared defaults. By default it lets them do
+nothing extra. Only you can change it, from outside every compartment;
+agents can't see it, so no agent can grant itself anything. That makes
+it the place to poke a hole for one workspace when you need to, and
+only there.
+
+`compart policy` (run in the workspace) shows it, and changes it,
+saying what it did:
+
+```
+compart policy                              # show it
+compart policy add forward-ports 5432       # add a port to a port list
+compart policy add env PGHOST=127.0.0.1     # set a variable (replaces its old value)
+compart policy remove env PGHOST            # remove a port, or a variable by name
+compart policy set approvals none           # "YOLO" here; "ask" undoes it
+```
+
+You can also edit the files yourself (`cd "$(compart dossier)/policy"`).
+`bulkhead-workspace prepare` creates each one but `nono-profile.json`,
+with comments that say what it does. `compart` checks them all at every
+launch, and `compart check` checks them too; a bad line stops the
+launch. Changes take effect at the next launch: a running session
+keeps what it started with.
+
+| File | Format | Lets agents |
+| --- | --- | --- |
+| `local-ports` | port numbers | serve on these ports on the compartment's own loopback (see "Ports") |
+| `expose-ports` | port numbers | serve on these ports, and you reach them from the VM (see "Ports") |
+| `forward-ports` | port numbers | connect to these services on the VM, at `127.0.0.1:PORT` |
+| `env` | `NAME=VALUE` lines | have these environment variables |
+| `approvals` | `ask` or `none` | act without asking you first, with `none` |
+| `nono-profile.json` | a nono profile | do whatever more it grants (files, hosts, ports) |
+
+In each file but `nono-profile.json`, blank lines and lines starting
+with `#` don't count.
+
+#### forward-ports: reaching a service on the VM
+
+Each port here becomes a `--forward-port` for `bulkhead-compartment`
+(so pasta forwards `127.0.0.1:PORT` in the compartment to
+`127.0.0.1:PORT` on the VM), and an `--open-port` for nono. For
+example, to let a Rails app's agents use the VM's PostgreSQL:
+
+```
+compart policy add forward-ports 5432
+compart policy add env PGHOST=127.0.0.1
+```
+
+`PGHOST` matters because libpq (and so Rails) otherwise tries only the
+VM's Unix socket (e.g., `/var/run/postgresql`), which isn't in any
+compartment: its `/run` is its own. So a forwarded TCP port is the way
+to reach a VM service; there's no way to forward a Unix socket.
+
+This is a real hole, so think about what's on the other side:
+
+- Agents get whatever that service lets *any* local client do. The
+  service sees connections from `127.0.0.1`, so it can't tell an agent
+  from you or any other process on the VM. Make sure its own
+  authentication limits what agents get.
+- For PostgreSQL, that means checking `pg_hba.conf`. A `trust` line
+  for `127.0.0.1` lets agents log in as any role, superusers included.
+  A superuser can run commands as the `postgres` user on the VM (e.g.,
+  `COPY ... TO PROGRAM`), outside every sandbox. So give agents a role
+  that isn't a superuser, with a password (put it in `env`, e.g.,
+  `PGPASSWORD`, or in the app's own config), limited by `pg_hba.conf` to
+  the databases this workspace needs. Some test setups (e.g., Rails
+  fixtures, to turn off foreign-key checks) want a superuser; if
+  yours does, run a database in the compartment instead (see below).
+- The data on the other side isn't in the workspace, so snapshots
+  (see "Snapshots") don't cover it. Back it up first (e.g., `pg_dump`)
+  if you'd mind losing it.
+- Only this workspace's sessions get the forward; other compartments
+  still can't reach the service.
+- A forwarded port can't be in the range every compartment may use on
+  its own loopback (32768 to 60999; see "Ports"), and can't also be in
+  `local-ports` or `expose-ports`, since pasta holds it inside the
+  compartment, so no agent can serve on it. `compart` refuses both.
+
+When you can, run the service in the compartment instead, which needs
+no hole at all. E.g., a private PostgreSQL works in a compartment: run
+`initdb` (from `/usr/lib/postgresql/VERSION/bin`) into a gitignored
+directory in the workspace, and start it with `pg_ctl`, listening on a
+Unix socket in the workspace (`unix_socket_directories`, which can't
+hold a comma) or on a port in `local-ports` or the range above. An
+agent that's that database's superuser gains nothing, since it runs as
+the agent, in the same sandbox. `forward-ports` is for when you need
+the VM's own copy, e.g., data you've already loaded there.
+
+#### env: environment variables
+
+Each line is `NAME=VALUE`, and `VALUE` is the rest of the line, as is,
+with no quoting or expansion. These go into the session's environment
+after the harness's own settings, so they can override what `compart`
+sets for it (e.g., `GOOSE_MODEL`), but not what `anon-access` sets
+afterward (e.g., `TMPDIR` and `GH_TOKEN`) or removes (credentials).
+`compart` refuses names starting with `NONO_` or `BULKHEAD_`, which
+would change the sandbox itself; that's what `nono-profile.json` is
+for. They apply to `compart sh` too.
+
+Agents can read these, and could send them out, so put a secret here
+only if it's fine for an agent to have it (e.g., the password of a
+database role that's limited to this workspace's data).
+
+#### approvals: "YOLO" in one workspace
+
+With `none`, each harness skips its own approval prompts while it runs
+in this workspace's compartment, quietly:
+
+- `compart claude` adds `--dangerously-skip-permissions`. Claude asks
+  you once to accept that mode, and saves your answer in your shared
+  settings, which compartments see read-only, so it'd ask at every
+  launch. So `compart` also passes `--settings` with
+  `skipDangerousMode&#80;ermissionPrompt`, for that session only, which
+  skips the question. Your shared settings don't change, so Claude
+  elsewhere still asks.
+- `compart goose` and `compart goose-desktop` set `GOOSE_MODE=auto`.
+  goose takes its environment over its `config.yaml`, so the app's mode
+  setting can't change it.
+- `compart pi` needs nothing: pi has no approval prompts. (Its
+  `--approve` is something else: it trusts the settings and extensions
+  a workspace holds.)
+
+The compartment limits agents just as much either way (everything
+under "What a compartment can and can't do" still holds), and snapshots and
+the git check still work. What you lose is a person seeing each step
+first. So, unasked, an agent can change the workspace (snapshots undo
+changes to tracked files), send data out through broad GET, and use
+every hole this policy pokes, e.g., change the data behind a
+`forward-ports` service. `compart` refuses `none` under `~/sensitive`,
+where a person's judgment is the point. An agent can't change this
+setting, since it can't see `policy/`.
+
+#### nono-profile.json: anything else nono can grant
+
+A nono profile (see `nono profile guide`) whose grants add to the
+harness's, e.g., to read a data directory and use one more site for
+GET only:
+
+```json
+{
+  "meta": { "name": "my-workspace" },
+  "filesystem": { "read": ["/srv/shared-data"] },
+  "network": {
+    "allow_domain": [
+      { "domain": "api.example.org",
+        "endpoints": [{ "method": "GET", "path": "/**" }] }
+    ]
+  }
+}
+```
+
+A plain `"api.example.org"` in `allow_domain` would allow every HTTP
+method there, not just GET; use endpoints, as nono's shared profile
+does.
+
+nono's `--extends` takes only a profile's name, so `compart` runs nono
+with `--profile FILE --extends HARNESS-PROFILE`: the harness's profile
+is the base, and this file is the last layer. So its lists (paths,
+hosts, ports) add to the harness's, and any setting it names overrides
+the harness's: it can loosen anything nono controls, so name only what
+you mean to change. With a file that adds nothing, nono's sandbox is
+the same as without one (checked with `nono run --dry-run` for each
+harness's profile). `compart` checks the file with `nono profile show`
+at each launch, and `bulkhead-compartment` adds what it grants to what
+the compartment sees, as it does for the harness's own profile, and
+binds the file itself read-only (nono reads it there, and grants the
+agent none of the dossier). As for any profile's grant, a directory it
+lets agents write outside the workspace becomes the compartment's own
+copy (see "bwrap: the filesystem view"), unless `compartment-paths` says otherwise,
+and a path in `/run` is the compartment's own. So this file can't
+share a directory, or a VM service's socket, with the VM; use
+`forward-ports` for a service.
+
+Follow the same rule as the shared profiles for read grants: public
+data yes, credentials no (see `AGENTS.md`).
 
 ### GUI programs
 
@@ -720,14 +900,19 @@ at or above `~`, or one that holds another workspace's dossier.
 - `--read DOSSIER/inbox`, `--read DOSSIER/outbox` plus `--write
   DOSSIER/outbox` (nono merges them into read-write; nono splits
   `--allow`'s path at commas), and an `--open-port` for each port in
-  `DOSSIER/policy/local-ports` and `expose-ports`.
+  `DOSSIER/policy/local-ports`, `expose-ports`, and `forward-ports`.
+- With a `DOSSIER/policy/nono-profile.json`, `--profile` names that
+  file, and `--extends` the harness's profile (see "Workspace policy").
 
 It runs that through `anon-access`, with options for
 `bulkhead-compartment`: an `--expose-port` for each port in
-`expose-ports`, and a `--forward-port` for each VM port the harness
-needs (e.g., `compart pi`'s for the AI engine), so pasta forwards that
-VM port in. The dossier's `local-ports` aren't forwarded: they're for
-the agent's own servers.
+`expose-ports`, a `--forward-port` for each VM port the harness
+needs (e.g., `compart pi`'s for the AI engine) or `forward-ports`
+lists, so pasta forwards that VM port in, and `--nono-extra` for
+`nono-profile.json`. The dossier's `local-ports` aren't forwarded:
+they're for the agent's own servers. Before that, it sets the
+dossier's `env` variables, and, with `approvals` set to `none`, the
+harness's own way of not asking (see "Workspace policy").
 
 `anon-access` works for any command, not only a harness (e.g.,
 `anon-access gh ...`, or your shell when you give no command). It runs

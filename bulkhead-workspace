@@ -29,7 +29,8 @@
 # ~/.local/state/bulkhead/dossiers/KEY, where no workspace can hold it.
 # The dossier holds state/ (the harness's private files, which
 # bulkhead-compartment binds over ~/.claude and the like), logs/ (e.g.,
-# nono's log; no agent access), policy/ (local-ports and expose-ports),
+# nono's log; no agent access), policy/ (what agents may do here; see
+# compartments.md, "Workspace policy"),
 # git/ (the git settings you've approved; see bulkhead-git-check),
 # snapshots/ (made by bulkhead-snapshot), inbox/, outbox/, and
 # workspace (the path it was made for).
@@ -210,6 +211,38 @@ if [ ! -e "$dossier/policy/expose-ports" ]; then
 # too, as if in local-ports. Other compartments can't reach them; other
 # processes on the VM can. See compartments.md.
 PORTS
+fi
+if [ ! -e "$dossier/policy/forward-ports" ]; then
+  cat > "$dossier/policy/forward-ports" <<'PORTS'
+# TCP ports of services on the VM that this workspace's agents may
+# connect to, at 127.0.0.1:PORT, one port number per line (e.g., 5432
+# for the VM's PostgreSQL). This pokes a hole in the compartment: agents
+# get whatever that service lets any local client do, so make sure that
+# isn't more than you mean (e.g., don't let a database superuser log in
+# from 127.0.0.1; see compartments.md, "Workspace policy"). Lines
+# starting with "#", and blank lines, don't count.
+PORTS
+fi
+if [ ! -e "$dossier/policy/env" ]; then
+  cat > "$dossier/policy/env" <<'ENV'
+# Environment variables for this workspace's agents, one NAME=VALUE per
+# line (e.g., PGHOST=127.0.0.1); the value is the rest of the line,
+# as is. Agents can read them, and they override what compart sets,
+# but not anon-access's own (e.g., TMPDIR). Not NONO_* or BULKHEAD_*.
+# Lines starting with "#", and blank lines, don't count. See
+# compartments.md, "Workspace policy".
+ENV
+fi
+if [ ! -e "$dossier/policy/approvals" ]; then
+  cat > "$dossier/policy/approvals" <<'APPROVALS'
+# Whether this workspace's agents ask you before acting: "ask" (the
+# default), or "none" ("YOLO"), so each harness turns off its own
+# approval prompts (e.g., Claude's bypass mode) while it runs here. The
+# compartment still limits them either way. Refused under ~/sensitive.
+# Lines starting with "#", and blank lines, don't count. See
+# compartments.md, "Workspace policy".
+ask
+APPROVALS
 fi
 
 # Notice moves: DOSSIER/workspace records the workspace it was made for.
