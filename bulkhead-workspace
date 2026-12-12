@@ -137,8 +137,10 @@ esac
 case "$home/" in
   "${root%/}"/*) refuse "$root holds your home directory, so an agent there could change every workspace's dossier." ;;
 esac
-[ -r "$forbidden" ] || {
-  say "can't read $forbidden, so can't check $here."
+# Empty (e.g., after a crash while vm-setup.sh ran), it would forbid
+# nothing.
+[ -r "$forbidden" ] && [ -s "$forbidden" ] || {
+  say "$forbidden is missing, empty, or unreadable, so I can't check $here; run ./vm-setup.sh to reinstall it."
   exit 1
 }
 while IFS= read -r line; do

@@ -44,7 +44,7 @@
 
 set -eu
 
-LIB_DIR=/usr/local/libexec/bulkhead
+LIB_DIR="${BULKHEAD_LIB_DIR:-/usr/local/libexec/bulkhead}"
 bin="$(dirname "$0")"
 
 usage() {
@@ -116,20 +116,41 @@ refuse_real_login() {
 # environment, as INFER_API_KEY. If the engine doesn't answer, the
 # harness can't work, so we stop; infer-models says why.
 engine_setup() {
+  need_file /usr/local/bin/infer-models "$LIB_DIR/infer-models.jq"
   key_file="$HOME/.config/bulkhead/infer-api-key"
   [ -s "$key_file" ] ||
     die "there's no $key_file; run ./host-setup.sh on the Mac to copy it here."
   models="$(/usr/local/bin/infer-models)" || die "can't reach the engine (see above)."
+  # infer-models checks the engine's answer, so this fails only if
+  # infer-models itself is wrong; e.g., an empty one prints nothing.
+  printf '%s' "$models" | jq -e '.models | type == "array"' > /dev/null 2>&1 ||
+    die "infer-models gave no list of models; if /usr/local/bin/infer-models is damaged, run ./vm-setup.sh to reinstall it."
   default="$(printf '%s' "$models" | jq -r '.default // empty')"
   [ -n "$default" ] ||
     echo "compart $1: WARNING: the engine has no default model (see ./manage-models.sh default on the Mac)." >&2
   url="$(/usr/local/bin/infer-models --url)"
   port="${url#http://127.0.0.1:}"
   port="${port%%/*}"
+  case "$url" in
+    http://127.0.0.1:*/*) ;;
+    *) port="" ;;
+  esac
+  case "$port" in
+    '' | *[!0-9]*) die "infer-models gave no engine URL; if /usr/local/bin/infer-models is damaged, run ./vm-setup.sh to reinstall it." ;;
+  esac
   forward="$port"
   INFER_API_KEY="$(cat "$key_file")"
   INFER_MODELS="$models"
   export INFER_API_KEY INFER_MODELS
+}
+
+# need_file FILE...: stop if FILE, which vm-setup.sh installs, is
+# missing or empty (e.g., after a crash while it ran), rather than fail
+# later with an error that doesn't say why.
+need_file() {
+  for nf in "$@"; do
+    [ -s "$nf" ] || die "$nf is missing or empty; run ./vm-setup.sh to reinstall it."
+  done
 }
 
 # engine_note MODEL: if the engine hasn't loaded MODEL yet (for a
@@ -625,6 +646,8 @@ case "$harness" in
     # check, or telemetry). vm-setup.sh installs pi where
     # "npm install -g" would.
     pi_dir=/usr/local/lib/node_modules/@earendil-works/pi-coding-agent
+    # Our extensions for pi (vm-setup.sh names them in pi's settings).
+    need_file "$LIB_DIR/pi-models.jq" "$LIB_DIR/pi-next-steps.js" "$LIB_DIR/pi-prose-style.js"
     [ -x /usr/local/bin/pi ] ||
       die "pi isn't installed on this VM; run ./vm-setup.sh."
     engine_setup pi
@@ -675,6 +698,7 @@ case "$harness" in
     # these settings, and shares the compartment's ~/.config/goose with
     # the CLI, so both see the same settings and sessions there.
     goose_desktop=/usr/local/lib/goose-desktop/Goose
+    need_file "$LIB_DIR/goose-llama-swap.jq"
     if [ "$harness" = goose ]; then
       [ -x /usr/local/bin/goose ] ||
         die "goose isn't installed on this VM; run ./vm-setup.sh."
