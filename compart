@@ -48,8 +48,29 @@ LIB_DIR=/usr/local/libexec/bulkhead
 bin="$(dirname "$0")"
 
 usage() {
-  echo "Usage: compart HARNESS [ARGUMENTS...], where HARNESS is claude, pi, goose, or goose-desktop; compart sh [COMMAND...]; compart dossier; compart check; or compart policy [add|remove FILE VALUE | set approvals ask|none]"
-  echo "Use compart sh to run code an agent wrote (e.g., compart sh make test); its exit status is COMMAND's."
+  cat << 'EOF'
+Usage: compart HARNESS [ARGUMENT...]
+       compart sh [COMMAND [ARGUMENT...]]
+       compart dossier | check | help
+       compart policy [show]
+       compart policy add|remove FILE VALUE
+       compart policy set approvals ask|none
+
+Run an AI harness, or a command, in this workspace's compartment.
+
+  HARNESS         claude, pi, goose, or goose-desktop
+  sh              run COMMAND (or your $SHELL) in the compartment, e.g.,
+                  code an agent wrote (compart sh make test); exits with
+                  COMMAND's status
+  dossier         print the workspace's dossier
+  check           check the workspace as a launch would; start nothing
+  policy          show or change what the workspace's agents may do;
+                  FILE is local-ports, expose-ports, forward-ports, or
+                  env (VALUE is NAME=VALUE to add, NAME to remove)
+  help, --help    show this
+
+See compartments.md, especially "Workspace policy".
+EOF
 }
 
 die() {
@@ -488,7 +509,7 @@ if runs_code "$harness"; then
   [ "$yolo_value" = ask ] || yolo=true
 fi
 case "$harness" in
-  -h | --help)
+  -h | --help | help)
     usage
     exit 0
     ;;

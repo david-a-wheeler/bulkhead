@@ -1064,7 +1064,10 @@ if command -v flock > /dev/null; then
 fi
 
 step "compart (usage and unknown harnesses)"
-./compart --help | grep -q '^Usage: compart HARNESS' || failed "compart --help"
+for h in --help -h help; do
+  ./compart "$h" | grep -q '^Usage: compart HARNESS' || failed "compart $h"
+done
+./compart --help | awk 'length > 80 { bad = 1 } END { exit bad }' || failed "compart --help has lines over 80 columns"
 for args in "" nope -x; do
   # shellcheck disable=SC2086 # "" is meant to give no arguments.
   ./compart $args > /dev/null 2>&1 && failed "compart ran with arguments '$args'"
