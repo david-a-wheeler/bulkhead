@@ -398,8 +398,56 @@ policy_show() {
   fi
 }
 
+# policy_usage: compart policy's own help.
+policy_usage() {
+  cat << 'EOF'
+Usage: compart policy [show]
+       compart policy add|remove FILE VALUE
+       compart policy set approvals ask|none
+       compart policy help
+
+Show or change this workspace's policy: what its agents may do beyond
+the shared defaults. It's in the dossier's policy/ directory, which no
+agent can see. Changes take effect at the next launch.
+
+  show            show the policy (the default)
+  add FILE VALUE  add VALUE to FILE (for env, replace NAME's old value)
+  remove FILE VALUE
+                  remove VALUE from FILE (for env, VALUE is NAME)
+  set approvals ask|none
+                  "none" turns off each harness's approval prompts
+                  ("YOLO"); refused under ~/sensitive
+
+  FILE            VALUE
+  local-ports     a port agents may serve on, on their own loopback
+  expose-ports    a port agents may serve on, that you reach from the VM
+  forward-ports   a port of a VM service agents may reach (a real hole:
+                  agents get what any local client of it gets)
+  env             NAME=VALUE, a variable in agents' environment
+
+Edit nono-profile.json (a nono profile adding to the harness's) in
+"$(compart dossier)/policy" yourself. Examples:
+  compart policy add forward-ports 5432
+  compart policy add env PGHOST=127.0.0.1
+  compart policy set approvals none
+
+See compartments.md, "Workspace policy".
+EOF
+}
+
 # policy_cmd [ARGUMENTS...]: compart policy.
 policy_cmd() {
+  case "${1:-}" in
+    -h | --help | help)
+      policy_usage
+      exit 0
+      ;;
+  esac
+  # The command's shape, before we touch the dossier.
+  case "${1:-show} $#" in
+    "show 0" | "show 1" | "add 3" | "remove 3" | "set 3") ;;
+    *) policy_usage >&2; exit 2 ;;
+  esac
   # The git check matters only for a launch.
   dossier="$("$bin/bulkhead-workspace" prepare)" || exit 1
   pc_dir="$dossier/policy"
@@ -427,7 +475,7 @@ policy_cmd() {
       fi
       return
       ;;
-    *) usage >&2; exit 2 ;;
+    *) policy_usage >&2; exit 2 ;;
   esac
   pc_file="$pc_dir/$2"
   pc_kind=line

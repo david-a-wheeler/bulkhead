@@ -539,6 +539,8 @@ sed 's/^ask$/none/' "$wst/approvals" > "$d1/policy/approvals"
 skip_prompt='{"skipDangerousMode''PermissionPrompt":true}'
 [ "$(cargs "$fh/projects/p1" x)" = "--nono-profile|bulkhead-claude|$nono_head|--extends|bulkhead-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|x|" ] ||
   failed "compart: approvals none: $(cargs "$fh/projects/p1" x)"
+[ "$(cargs "$fh/projects/p1" --continue)" = "--nono-profile|bulkhead-claude|$nono_head|--extends|bulkhead-broad|$inout|--|claude|--dangerously-skip-permissions|--settings|$skip_prompt|--continue|" ] ||
+  failed "compart: approvals none with --continue: $(cargs "$fh/projects/p1" --continue)"
 for bad in yes 'none
 ask'; do
   printf '%s\n' "$bad" > "$d1/policy/approvals"
@@ -1067,7 +1069,19 @@ step "compart (usage and unknown harnesses)"
 for h in --help -h help; do
   ./compart "$h" | grep -q '^Usage: compart HARNESS' || failed "compart $h"
 done
-./compart --help | awk 'length > 80 { bad = 1 } END { exit bad }' || failed "compart --help has lines over 80 columns"
+for h in --help -h help; do
+  ./compart policy "$h" | grep -q '^Usage: compart policy' || failed "compart policy $h"
+done
+for args in "policy bogus" "policy add env" "policy show x"; do
+  # shellcheck disable=SC2086 # $args is meant to split.
+  st=0
+  ./compart $args > /dev/null 2>&1 || st=$?
+  [ "$st" -eq 2 ] || failed "compart $args exited $st, not 2"
+done
+for h in --help "policy --help"; do
+  # shellcheck disable=SC2086 # "policy --help" is meant to split.
+  ./compart $h | awk 'length > 80 { bad = 1 } END { exit bad }' || failed "compart $h has lines over 80 columns"
+done
 for args in "" nope -x; do
   # shellcheck disable=SC2086 # "" is meant to give no arguments.
   ./compart $args > /dev/null 2>&1 && failed "compart ran with arguments '$args'"

@@ -528,6 +528,7 @@ compart policy add forward-ports 5432       # add a port to a port list
 compart policy add env PGHOST=127.0.0.1     # set a variable (replaces its old value)
 compart policy remove env PGHOST            # remove a port, or a variable by name
 compart policy set approvals none           # "YOLO" here; "ask" undoes it
+compart policy help                         # explain these
 ```
 
 You can also edit the files yourself (`cd "$(compart dossier)/policy"`).
@@ -621,7 +622,9 @@ database role that's limited to this workspace's data).
 With `none`, each harness skips its own approval prompts while it runs
 in this workspace's compartment, quietly:
 
-- `compart claude` adds `--dangerously-skip-permissions`. Claude asks
+- `compart claude` adds `--dangerously-skip-permissions` (before your
+  own arguments, so, e.g., `compart claude --continue` resumes your last
+  conversation in that mode). Claude asks
   you once to accept that mode, and saves your answer in your shared
   settings, which compartments see read-only, so it'd ask at every
   launch. So `compart` also passes `--settings` with
