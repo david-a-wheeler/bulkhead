@@ -51,6 +51,10 @@ You are running in an Ubuntu Linux VM running on top of a MacOS host via UTM.
   early in development.
 * Temporary files destinated for deletion can be stored in the current directory but I generally prefer them prefixed with `,` to make that clear.
 * Don't use /tmp to avoid sharing and interference.
+* If `$COMPART_KEY` is set, you're in a compartment; `compart policy`
+  shows what this workspace lets you do (e.g., ports, network, and the
+  clipboard). Only I can change it, so ask me rather than working
+  around it.
 * If `$COMPART_INBOX` is set, it's a directory of files I've given you
   for this workspace; you can read them but not change them. Put things
   you want me to review that don't belong in the workspace (e.g., a
