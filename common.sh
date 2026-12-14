@@ -1,41 +1,28 @@
 # shellcheck shell=sh
-# common.sh: shell functions shared by host-setup.sh and vm-setup.sh.
-# Sourced only (no shebang needed): must stay POSIX sh, since it's sourced
-# by both host-setup.sh/host-secrets.sh (macOS) and vm-setup.sh (Ubuntu's
-# dash). Host-only, OS-specific functions (Keychain, utmctl) live in
-# host-backend.sh instead, not here, since vm-setup.sh has no use for them.
-#
-# Source this after config.sh:
-#   . "$(dirname "$0")/config.sh"
-#   . "$(dirname "$0")/common.sh"
+# common.sh: functions host-setup.sh (macOS) and vm-setup.sh (Ubuntu)
+# share, so it's POSIX sh. Source it after config.sh. The Mac's own
+# (Keychain and utmctl) are in host-backend.sh.
 
-# Usage: macos_only <script-name-for-the-error-message>
-# Exits with a clear error if this isn't running on macOS. Call this right
-# after sourcing config.sh/common.sh (sourcing them is harmless on any
-# platform, just variable/function definitions, so it's fine for the
-# check to come after that, not before).
+# macos_only NAME, linux_only NAME: stop, naming script NAME, unless
+# this is that kind of machine.
 macos_only() {
   [ "$(uname -s)" = "Darwin" ] ||
     die "$1 is for the macOS host only (this machine reports '$(uname -s)')."
 }
 
-# Usage: linux_only <script-name-for-the-error-message>
-# Exits with a clear error if this isn't running on Linux (the Ubuntu VMs).
 linux_only() {
   [ "$(uname -s)" = "Linux" ] ||
     die "$1 is for the Ubuntu VMs only (this machine reports '$(uname -s)')."
 }
 
-# Usage: die <message>
-# Prints "ERROR: <message>" to stderr and exits.
+# die MESSAGE: print "ERROR: MESSAGE" and exit.
 die() {
   echo "ERROR: $1" >&2
   exit 1
 }
 
-# Usage: retry <seconds> <command...>
-# Runs <command> once a second until it succeeds, failing after
-# <seconds> more tries.
+# retry SECONDS COMMAND...: run COMMAND once a second until it
+# succeeds, failing after SECONDS more tries.
 retry() {
   n="$1"
   shift
@@ -46,11 +33,8 @@ retry() {
   done
 }
 
-# Usage: render_template <template-file> <dest-file> <VAR1> [<VAR2> ...]
-# Substitutes every "@@VAR@@" in <template-file> with the current value of
-# shell variable VAR (one already set, typically by config.sh), for each VAR
-# named, writing the result to <dest-file>. Always fully overwrites <dest-file>
-# so reruns can't leave a partially-substituted file behind.
+# render_template TEMPLATE DEST VAR...: write TEMPLATE to DEST with each
+# "@@VAR@@" replaced by shell variable VAR's value.
 render_template() {
   template="$1"
   dest="$2"
@@ -66,11 +50,9 @@ render_template() {
   sed -e "$sed_script" "$template" > "$dest"
 }
 
-# Usage: install_managed_block <block-content-file> <target-file>
-# Inserts (or replaces) a marker-delimited block in <target-file>, leaving
-# every other line in the file untouched. Safe to re-run: it always removes
-# any previous bulkhead block before appending the current one, so the
-# block never duplicates and always reflects the repo's current content.
+# install_managed_block BLOCK FILE: put the contents of file BLOCK in
+# FILE between our markers, replacing what's there, and leaving the rest
+# of FILE alone.
 install_managed_block() {
   block_file="$1"
   target="$2"
@@ -94,20 +76,14 @@ install_managed_block() {
   rm -f "$tmp" "$tmp.new"
 }
 
-# Prints a file's mtime as a Unix timestamp. Tries GNU stat's syntax first
-# (Ubuntu VMs), falls back to BSD stat's (macOS host): the two disagree on
-# flags and neither errors usefully on the other's, so this is the portable
-# way to get one number out of either.
+# _mtime FILE: FILE's modification time, in seconds (GNU or BSD stat).
 _mtime() {
   stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"
 }
 
-# Usage: install_unless_locally_newer <src-file> <dest-file>
-# Copies <src-file> to <dest-file>, unless <dest-file> already exists,
-# differs in content from <src-file>, AND is newer than it: in that case
-# someone edited the installed copy directly rather than the repo, so this
-# warns and prints the command to pull that edit back into the repo instead
-# of silently overwriting it.
+# install_unless_locally_newer SRC DEST: copy SRC to DEST, unless DEST
+# differs and is newer (you edited the installed copy): then say how to
+# copy it back into the repo instead.
 install_unless_locally_newer() {
   src="$1"
   dest="$2"
@@ -122,72 +98,49 @@ install_unless_locally_newer() {
   cp "$src" "$dest"
 }
 
-# Usage: confirmation_done <name>
-# True if <name> has previously been confirmed done (see mark_confirmed).
-# For a manual step with no reliable way to check its actual state (a
-# GUI-only System Settings toggle, say); lets it prompt once instead of on
-# every run. Stored per-checkout under confirmations/ (gitignored: host and
-# each VM confirm their own steps independently, and it's not something
-# anyone else's clone should inherit).
+# Answers kept in confirmations/ (one file per NAME, ignored by git),
+# so each machine asks its own questions once.
+
+# confirmation_done NAME: whether NAME, a manual step we can't check
+# (e.g., a System Settings switch), was confirmed done.
 confirmation_done() {
   [ -f "$SCRIPT_DIR/confirmations/$1" ]
 }
 
-# Usage: mark_confirmed <name>
-# Records that <name> is done, so confirmation_done <name> is true from
-# here on.
+# mark_confirmed NAME: record that NAME is done.
 mark_confirmed() {
   mkdir -p "$SCRIPT_DIR/confirmations"
   touch "$SCRIPT_DIR/confirmations/$1"
 }
 
-# Usage: confirm_once <name>
-# Prompts once for whether <name> is actually done, defaulting to "no" (a
-# bare Enter means "keep asking next run," not "assume it's done"): only
-# an explicit yes calls mark_confirmed. Call this after printing whatever
-# instructions <name> needs, and only inside an
-# `if ! confirmation_done <name>; then ... fi` block, so it's never shown
-# again once confirmed.
-confirm_once() {
-  name="$1"
-  printf '%s' "Confirmed these are set, so stop asking? [y/N] "
-  read -r response
-  case "$response" in
-    y | Y | yes | YES) mark_confirmed "$name" ;;
-    *) : ;;
-  esac
+# answered_yes QUESTION: ask QUESTION [y/N]; true only for yes.
+answered_yes() {
+  printf '%s [y/N] ' "$1"
+  read -r ay_answer
+  case "$ay_answer" in y | Y | yes | YES) return 0 ;; esac
+  return 1
 }
 
-# Usage: ask_once <name> <question>
-# Asks <question> [y/N] exactly once ever (per checkout) and remembers the
-# answer under confirmations/<name> (gitignored, same as
-# confirmation_done/mark_confirmed): unlike confirm_once, a "no" is
-# remembered permanently here too, not re-asked next run, since this is
-# for a one-time preference (e.g. "install this optional thing?") rather
-# than polling whether a manual step got done yet. Returns success if the
-# stored or freshly-given answer is yes, failure if no. Delete
-# confirmations/<name> to be asked again.
-ask_once() {
-  name="$1"
-  question="$2"
-  flag="$SCRIPT_DIR/confirmations/$name"
-  if [ -f "$flag" ]; then
-    [ "$(cat "$flag")" = "yes" ]
-    return
+# confirm_once NAME: after you've been told how to do NAME, ask whether
+# it's done, and if so, mark it (so we stop asking).
+confirm_once() {
+  if answered_yes "Confirmed these are set, so stop asking?"; then
+    mark_confirmed "$1"
   fi
-  printf '%s [y/N] ' "$question"
-  read -r response
-  mkdir -p "$SCRIPT_DIR/confirmations"
-  case "$response" in
-    y | Y | yes | YES)
-      echo "yes" > "$flag"
-      return 0
-      ;;
-    *)
-      echo "no" > "$flag"
-      return 1
-      ;;
-  esac
+}
+
+# ask_once NAME QUESTION: ask QUESTION once ever, remembering the answer
+# (yes or no) as NAME; true if it's yes. Delete confirmations/NAME to be
+# asked again.
+ask_once() {
+  ao_flag="$SCRIPT_DIR/confirmations/$1"
+  if [ ! -f "$ao_flag" ]; then
+    mkdir -p "$SCRIPT_DIR/confirmations"
+    ao_answer=no
+    ! answered_yes "$2" || ao_answer=yes
+    echo "$ao_answer" > "$ao_flag"
+  fi
+  [ "$(cat "$ao_flag")" = yes ]
 }
 
 # Usage: cooling_cutoff

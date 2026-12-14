@@ -14,9 +14,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/config.sh"
 . "$SCRIPT_DIR/common.sh"
 
-# This script is Linux-only for now (might loosen this later), but only
-# Ubuntu VMs are supported today, so fail clearly rather than let
-# apt/systemctl/etc. produce confusing errors on a machine without them.
 linux_only "vm-setup.sh"
 
 # apt_get ARGS...: sudo apt-get, but if another apt or dpkg holds its
@@ -26,13 +23,8 @@ apt_get() {
   sudo apt-get -o DPkg::Lock::Timeout=900 "$@"
 }
 
-# Local tempdir, not /tmp: same reasoning as compart's session TMPDIR (/tmp is
-# shared across every user/process on the VM). Only defaults TMPDIR if the
-# caller hasn't already set one; an already-set TMPDIR (e.g. from a caller
-# that scopes its own) is used as-is, never overridden. Exported, not just
-# set: it needs to reach mktemp too (common.sh's install_managed_block),
-# not only the explicit "$TMPDIR/..." paths below. Created this early
-# since the very next step already needs it.
+# Our own temp directory (unless you set TMPDIR), not the shared /tmp,
+# exported so mktemp uses it too.
 : "${TMPDIR:=$SCRIPT_DIR/.tmp}"
 export TMPDIR
 mkdir -p "$TMPDIR"
@@ -63,48 +55,15 @@ jq_update() {
 }
 
 echo "== Installing base packages =="
-# openssh/avahi/cups/nftables per architecture.md's discovery+services
-# phase. curl has to land here, before anything else (the gh repo setup
-# right below, the Claude Code installer further down) tries to use it,
-# and a fresh VM image can't be assumed to have it already. Node.js/npm are
-# deliberately NOT installed here: Claude Code's native installer (below)
-# is self-contained. qemu-guest-agent lets the host ask UTM's utmctl for
-# this VM's current IP (see host-setup.sh); without it running here,
-# "ssh <this-vm-name>" from the host has nothing to go on.
-#
-# git/shellcheck/make/build-essential/vim/python3: general-purpose dev
-# tools worth having on every VM regardless of project (vim in particular
-# because EDITOR/VISUAL below are set to it; python3 because
-# secrets-client (which vm-git-helper below shells out to on every git
-# push/fetch) is a Python script, so it's a hard requirement for the
-# git-auth bridge, not just a nicety; it's not worth assuming it's
-# preinstalled). jq is here for the same reason:
-# rotate-heroku-key.sh's revoke-the-old-authorization step filters
-# "heroku authorizations -j" through it. ripgrep (rg) because AI harnesses
-# such as pi use it for their search tools, and would otherwise download
-# their own copy. wl-clipboard (wl-copy, wl-paste) so command-line tools
-# can reach the Wayland desktop's clipboard; e.g., Claude Code uses it to
-# paste images. speech-dispatcher, alsa-utils (aplay), and python3-venv
-# for spoken output with Piper (vm-piper-install.sh, below). gawk so
-# ci.sh can lint our awk programs ("gawk --posix --lint"); they're
-# POSIX awk and run under Ubuntu's default mawk, so gawk is only for
-# checking them, and ci.sh skips that check without it. Checked
-# against `apt-mark showmanual` on lftux and deliberately left out anything project-specific
-# rather than universal: ruby, postgresql, and the heroku CLI are for one
-# project (BadgeApp) and don't belong in a generic bulkhead repo;
-# cmake, autoconf, bison, pkg-config, and the lib*-dev packages are
-# ruby-build's prerequisites for compiling Ruby, same story; graphviz
-# looked like it might be a project's doc-generation dependency rather
-# than a general tool. Add project-specific packages by hand in that
-# project's own setup, not here. "apt-get install -y" is naturally
-# idempotent (a no-op once everything's already at the latest version), so
-# this one line covers first install and every later re-run. weston
-# is each compartment's display (see compart-display),
-# wayland-utils' wayland-info tells it your monitor's size, and xwayland
-# and xclip copy what you copy there to your desktop's clipboard.
-# pandoc and poppler-utils (pdftotext) turn downloaded pages and PDFs
-# into text, as agents-AGENTS.md suggests, so agents can read them
-# without a fetch tool of their own.
+# Tools every VM needs, whatever the project (add a project's own in
+# its setup, not here). Those whose reason isn't obvious:
+# qemu-guest-agent (so the Mac can learn this VM's address), python3
+# and jq (secrets-client, and rotate-heroku-key.sh), ripgrep (pi's
+# search), wl-clipboard (e.g., Claude Code's image pasting),
+# speech-dispatcher, alsa-utils, and python3-venv (speech, with Piper),
+# bubblewrap and passt (compart), gawk (ci.sh's awk lint), weston,
+# wayland-utils, xwayland, and xclip (compart's display), and pandoc
+# and poppler-utils (pages and PDFs as text, for agents).
 apt_get update
 apt_get install -y openssh-server avahi-daemon nftables curl cups \
   qemu-guest-agent git shellcheck make build-essential vim python3 jq \
@@ -115,18 +74,11 @@ echo "== Enabling services =="
 sudo systemctl enable --now ssh avahi-daemon nftables cups qemu-guest-agent
 
 echo "== Adding the GitHub CLI (gh) apt repo and installing gh =="
-# Official install method (see https://github.com/cli/cli/blob/trunk/docs/install_linux.md):
-# add GitHub's own apt repo and keyring, then install gh from it. Unlike
-# nono further down, this one has a real repo behind it, so it's safe to
-# automate. Deliberately NOT gated behind "is gh already installed": these
-# are just idempotent file writes, and doing them unconditionally means a
-# corrupted keyring/repo file or a key rotation gets fixed on the next run
-# too, not just on first install. curl writes to a temp file first (rather
-# than piping into "sudo tee") so a failed download is caught here via
-# set -e, instead of silently producing an empty keyring that only fails
-# later, confusingly, inside apt-get update. This needs its own apt-get
-# update (the one above ran before this repo existed), so gh install is
-# two "apt-get update"s total rather than the one everything else shares.
+# GitHub's own apt repository and keyring, per
+# https://github.com/cli/cli/blob/trunk/docs/install_linux.md, written
+# every run, so a damaged file or new key gets fixed. Nothing here runs
+# "gh auth login", which would keep a token on this VM; gh-session gives
+# gh a token for one command.
 sudo mkdir -p -m 755 /etc/apt/keyrings
 curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
   -o "$TMPDIR/githubcli-archive-keyring.gpg"
@@ -137,25 +89,11 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubc
   | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
 apt_get update
 apt_get install -y gh
-# This installs the gh binary only; nothing here ever runs "gh auth login".
-# That command persists a long-lived token into this VM (a system keyring
-# if one's running, else a plaintext file), exactly the kind of resident
-# credential this repo's whole design keeps out of VMs. gh-session (see
-# below) gets gh the same GH_TOKEN secret git already uses, ephemerally,
-# per burst of commands, instead.
 
 echo "== Claude Code (native installer) =="
-# Asked once ever (see ask_once in common.sh) when claude isn't already
-# on PATH: no point asking whether to install something clearly already
-# there, and re-checking "command -v claude" here (rather than persisting
-# that fact anywhere) means this self-corrects if claude's ever
-# uninstalled later, instead of trusting a flag that could go stale.
-# want_claude is captured once and reused below (for the CLAUDE.md step)
-# rather than re-running "command -v claude" there too. Right after a
-# fresh install in this same run, that check could false-negative: the
-# native installer's ~/.local/bin only lands on PATH via the
-# .bash_aliases block this script installs, which a fresh shell hasn't
-# sourced yet mid-run.
+# If it isn't installed, ask once ever (see ask_once). We note the
+# answer, since a fresh install's ~/.local/bin isn't on PATH until
+# a new shell reads the .bash_aliases block below.
 if command -v claude >/dev/null 2>&1; then
   echo "Claude Code is already installed."
   want_claude=true
@@ -168,14 +106,8 @@ else
 fi
 
 echo "== Rendering and applying nftables egress ruleset =="
-# SECRETS_SERVER_PORT gets its own rule scoped to the host's gateway
-# address (see nftables.template.conf) rather than being folded into the
-# general NFTABLES_ALLOWED_TCP_PORTS set, which would let the VM reach ANY
-# host on that port instead of just the secrets server. Missing this port
-# entirely was a real incident: the VM couldn't reach the secrets server
-# at all, and nothing failed loudly; git just fell back to an interactive
-# username prompt. So it's handled explicitly here rather than left to
-# config.sh.
+# The secrets server's port gets its own rule, for the Mac's address
+# only, not the general allowed ports, which any host may use.
 nft_ports="$(printf '%s' "$NFTABLES_ALLOWED_TCP_PORTS" | sed 's/^ *//; s/ *$//; s/ /, /g')"
 NFTABLES_ALLOWED_TCP_PORTS_NFT="$nft_ports"
 HOST_GATEWAY_IP="$(ip route | awk '/^default/ { print $3; exit }')"
@@ -198,23 +130,15 @@ echo "== Installing/updating nono =="
   echo "WARNING: couldn't install or update nono (see above)." >&2
 
 echo "== Installing bulkhead's nono profile (nono-goose-desktop-profile.json) =="
-# compart's install.sh (below) installs compart's own profiles, including
-# nono's "default", which every nono pack extends. This one is
-# bulkhead's, for compart goose-desktop (see
-# compart-site/harnesses/goose-desktop). install_unless_locally_newer,
-# not a plain cp: an edit made directly to the installed copy (e.g., via
-# nono's own profile tooling) shouldn't be silently clobbered.
+# For compart goose-desktop (compart installs its own profiles). Not
+# over a copy you've changed since.
 mkdir -p "$HOME/.config/nono/profiles"
 install_unless_locally_newer "$SCRIPT_DIR/nono-goose-desktop-profile.json" \
   "$HOME/.config/nono/profiles/bulkhead-goose-desktop.json"
 
 echo "== Installing nono agent profiles (config.sh's NONO_AGENT_PROFILES) =="
-# One pack per supported harness (compart claude's --profile nolabs-ai/claude
-# is one of these); add another "namespace/name" to NONO_AGENT_PROFILES
-# to support a new one, nothing else here changes. A missing pack is
-# installed (obviously current, so no outdated check needed); an already
-# installed one is left alone, with a notice printed if a newer version
-# exists, so upgrading stays a deliberate, on-request choice per VM.
+# Install each missing pack. Updating one stays your choice, so for an
+# installed pack with a newer version, we only say so.
 outdated_notices=""
 outdated_json="$(nono outdated --json 2>/dev/null)" || outdated_json='[]'
 for pack in $NONO_AGENT_PROFILES; do
@@ -300,15 +224,12 @@ fi
 # ~/.profile reads compart's git safety settings too, so login shells
 # that aren't part of the desktop session (e.g., over ssh) get them.
 install_managed_block "$SCRIPT_DIR/vm-profile-block.sh" "$HOME/.profile"
-# bulkhead's site files for compart (see compart/harnesses/README):
-# harnesses for the Mac's local AI engine (replacing compart's own pi
-# and goose, and adding goose-desktop), env.sh (gh's public token, and
-# our own secrets removed), and git-commit-msg, a commit-msg hook that
-# checks every commit message in every repository (with
-# check-prose-style --text), whoever writes it, so it's installed even
-# without Claude Code. Root-owned, like compart, so no agent can change
-# them ("git commit --no-verify" still skips the hook: it's a style
-# check, not a security control).
+# bulkhead's site files for compart (see compart/harnesses/README),
+# root-owned like compart: the harnesses for the Mac's engine, env.sh
+# (gh's public token; our secrets removed), and git-commit-msg, which
+# checks every commit message in every repository with
+# check-prose-style. That's a style check, not a security control, so
+# "git commit --no-verify" may skip it.
 site_new=/usr/local/etc/compart.new
 sudo rm -rf "$site_new"
 sudo install -d -m 755 "$site_new" "$site_new/harnesses" "$site_new/git-hooks"
@@ -334,24 +255,14 @@ if [ "$want_claude" = true ]; then
   install_unless_locally_newer "$SCRIPT_DIR/claude-CLAUDE.md" "$HOME/.claude/CLAUDE.md"
 
   echo "== Installing check-prose-style.sh (AI-writing-tell PreToolUse hook) =="
-  # Same install_unless_locally_newer treatment as agents-AGENTS.md above:
-  # an edit made straight to the installed copy isn't silently overwritten.
   mkdir -p "$HOME/.claude/hooks"
   install_unless_locally_newer "$SCRIPT_DIR/check-prose-style.sh" \
     "$HOME/.claude/hooks/check-prose-style.sh"
   chmod +x "$HOME/.claude/hooks/check-prose-style.sh"
 
   echo "== Wiring check-prose-style.sh into ~/.claude/settings.json =="
-  # A script sitting in ~/.claude/hooks does nothing on its own; Claude
-  # Code only runs it once it's registered as a PreToolUse hook in
-  # settings.json. That file is hand-edited too (theme, permissions,
-  # other hooks), so this can't just overwrite it like
-  # install_unless_locally_newer does for a whole-file install: it has to
-  # merge one entry in via jq, seeding an empty "{}" first if the file's
-  # missing or empty, and leaving everything else in the file untouched.
-  # The "any(...)" check is what makes this idempotent: skip if an entry
-  # calling this hook is already present (whatever its matcher), so
-  # re-running vm-setup.sh never appends a duplicate.
+  # Register it as a PreToolUse hook, unless an entry already runs it,
+  # leaving the rest of your settings alone.
   # shellcheck disable=SC2016 # jq's own variables.
   jq_update "$HOME/.claude/settings.json" '
     (.hooks.PreToolUse // []) as $existing
@@ -497,18 +408,13 @@ echo "Once the Mac gives this VM access (./infer-access.sh shared), try: compart
 echo "Engine logs: journalctl --user -u 'infer-logs@*'"
 
 echo "== goose (see goose.md) =="
-# The newest goose release that's at least INFER_COOLING_DAYS old and
-# whose files we need weren't replaced since (see cooled_release), but
-# not older than GOOSE_MIN; or GOOSE_PIN (see config.sh). We keep what's
-# installed if it's that release or newer (unless pinned), or if we
-# can't choose a release (e.g., GitHub is unreachable). Not through
-# goose's installer, which checks nothing and runs goose unsandboxed
-# (see goose.md). We accept its release file only if it matches the
-# SHA-256 GitHub publishes and wasn't replaced after release (see
-# fetch_asset), and GitHub attests that goose's own release workflow
-# built it from that tag. gh needs a token to check that; the public
-# read-only one is enough. Installed root-owned, so no agent can change
-# it (e.g., with "goose update").
+# The newest goose release at least INFER_COOLING_DAYS old whose files
+# weren't replaced since (see cooled_release), but not older than
+# GOOSE_MIN; or GOOSE_PIN (see config.sh). We keep what's installed if
+# it's that release or newer (unless pinned), or if we can't choose
+# one. Not through goose's installer, which checks nothing (see
+# goose.md); see fetch_goose for what we check. Root-owned, so no agent
+# can change it (e.g., with "goose update").
 release_tmp="$TMPDIR/goose"
 rm -rf "${release_tmp:?}"
 mkdir -p "$release_tmp"
@@ -576,12 +482,11 @@ if ! keep_goose goose "$goose_have"; then
   echo "Installed goose $goose_tag${goose_have:+ (was $goose_have)}."
 fi
 # goose's desktop app (compart goose-desktop), from the same release,
-# checked the same way. Its .deb links /usr/bin/goose to the app and
-# has a setuid-root chrome-sandbox, so we don't install the package:
-# we unpack just the app, without that helper (no nono session could
-# use it anyway; see compart/history/gui-plan.md), into its own directory. So the CLI
-# above stays as it is. The app runs its bundled copy of the CLI, the
-# same file as the one above, which tells us its version.
+# checked the same way. Not its .deb, which would link /usr/bin/goose
+# to the app and install a setuid-root chrome-sandbox: just the app,
+# without that (no nono session could use it; see
+# compart/history/gui-plan.md). Its bundled copy of the CLI tells us
+# its version.
 desktop_dir=/usr/local/lib/goose-desktop
 desktop_have="$("$desktop_dir/resources/bin/goose" --version 2> /dev/null | tr -d ' ')" || desktop_have=""
 desktop_have="${desktop_have:+v$desktop_have}"
