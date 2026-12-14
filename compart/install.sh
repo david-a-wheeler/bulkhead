@@ -13,6 +13,7 @@
 # writes git's safety settings
 # (~/.config/environment.d/50-compart-git-safety.conf; see
 # lib/make-git-safety-env), which take effect at your next login.
+# README.md, "What install changes", says why; uninstall.sh undoes it.
 #
 # It needs nono, bwrap (bubblewrap), pasta (passt), jq, git, python3,
 # and flock; and weston, for GUI programs. It warns about any missing.
@@ -25,6 +26,26 @@ dest=/usr/local/lib/compart
 
 for c in nono bwrap pasta jq git python3 flock weston; do
   command -v "$c" > /dev/null || echo "install.sh: WARNING: no $c; compart needs it (see README.md)." >&2
+done
+
+# nono's profiles. A profile you've changed since (it's newer, and
+# differs) stays, with a warning. The first time we replace one of
+# yours (e.g., your own nono "default"), we keep it as
+# NAME.json.before-compart, which uninstall.sh puts back.
+mkdir -p "$HOME/.config/nono/profiles"
+for f in "$src"/profiles/*.json; do
+  to="$HOME/.config/nono/profiles/${f##*/}"
+  cmp -s "$f" "$to" && continue
+  if [ -f "$to" ] && [ "$to" -nt "$f" ]; then
+    echo "install.sh: WARNING: $to is newer than $f and differs; leaving it alone." >&2
+    continue
+  fi
+  if [ -f "$to" ] && [ ! -e "$to.before-compart" ] && ! cmp -s "$to" "$dest/profiles/${f##*/}"; then
+    # Not compart's older copy, which $dest (not yet updated) holds.
+    cp -p "$to" "$to.before-compart"
+    echo "install.sh: replaced your $to, keeping it as $to.before-compart." >&2
+  fi
+  cp "$f" "$to"
 done
 
 # compart's files, replaced as a whole, so nothing old lingers.
@@ -54,19 +75,6 @@ sudo mv "$new" "$dest"
 sudo rm -rf "$dest.old"
 for f in "$dest"/bin/*; do
   sudo ln -sfn "$f" "/usr/local/bin/${f##*/}"
-done
-
-# nono's profiles. A profile you've changed since (it's newer, and
-# differs) stays, with a warning.
-mkdir -p "$HOME/.config/nono/profiles"
-for f in "$src"/profiles/*.json; do
-  to="$HOME/.config/nono/profiles/${f##*/}"
-  cmp -s "$f" "$to" && continue
-  if [ -f "$to" ] && [ "$to" -nt "$f" ]; then
-    echo "install.sh: WARNING: $to is newer than $f and differs; leaving it alone." >&2
-    continue
-  fi
-  cp "$f" "$to"
 done
 
 # git's hooks: a global core.hooksPath disables every repository's own

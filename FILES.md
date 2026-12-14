@@ -161,7 +161,9 @@ What each file in this repository does. For what bulkhead is, see
   site files (`compart-site/`, below). See `compart/README.md`, which
   lists its files, and `compart/compartments.md`, which says what a
   compartment does and how it's built. `vm-setup.sh` runs its
-  `install.sh`.
+  `install.sh`. To have its `tests/compartment-test.sh` check our
+  goose-desktop's profile too, run it with
+  `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-desktop`.
 - `compart-site/`: bulkhead's site files for compart, which
   `vm-setup.sh` installs in `/usr/local/etc/compart` (see
   `compart/harnesses/README`):

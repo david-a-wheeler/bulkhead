@@ -52,7 +52,7 @@ fi
 
 # Every shell script here. The harnesses are POSIX sh fragments that
 # compart sources.
-SCRIPTS="install.sh update-broad-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
+SCRIPTS="install.sh uninstall.sh update-broad-profile.sh bin/compart bin/compart-enter bin/compart-workspace bin/compart-git-check bin/compart-snapshot bin/compart-grant-check bin/compart-display bin/compart-display-copy lib/git-hook-passthrough lib/make-git-safety-env tests/compartment-test.sh tests/agent-network-test.sh tests/test_git_safety_env.sh harnesses/sh harnesses/claude harnesses/pi harnesses/goose"
 
 step "shellcheck"
 # shellcheck disable=SC2086
@@ -1086,7 +1086,7 @@ step "compart stands on its own"
 # project it came from, or one site's setup; that goes in a site's
 # files (see harnesses/README).
 # The pattern is split, so it doesn't match itself.
-if grep -r -n -I -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access' . > "$tmp/outside"; then
+if grep -r -n -I -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-desktop|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
   cat "$tmp/outside" >&2
   failed "these lines are about one site, not compart"
 fi

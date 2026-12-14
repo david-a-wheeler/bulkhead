@@ -21,8 +21,8 @@
 tmpdir /tmp
 
 # /run is each compartment's own and empty (see compart-enter),
-# so a socket an agent may use must be listed here. Speech (see
-# vm-speech-setup.sh): agents can say things aloud.
+# so a socket an agent may use must be listed here. Speech
+# (speech-dispatcher): agents can say things aloud.
 ro $XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
 
 # Caches. compart points XDG_CACHE_HOME into the workspace, but
@@ -30,8 +30,8 @@ ro $XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
 # tool that ignores XDG_CACHE_HOME would share its cache.
 private ~/.cache
 
-# Every harness's shared instructions, skills, and plugins
-# (~/.agents/AGENTS.md is the VMs' global instructions). nono's default
+# Every harness's shared instructions, skills, and plugins (e.g.,
+# ~/.agents/AGENTS.md, instructions for every harness and project). nono's default
 # profile grants it read-only, but nolabs-ai/goose grants it read-write
 # (for goose's plugins), which would let one compartment's agent change
 # every agent's instructions. Change it from outside a compartment.
@@ -43,7 +43,7 @@ ro ~/.agents
 # move it here yourself.
 ro ~/.config/nono/profile-drafts
 
-# goose (see goose.md). nolabs-ai/goose grants its settings directory
+# goose. nolabs-ai/goose grants its settings directory
 # read-write, and its config.yaml can name extensions, commands goose
 # runs at startup, so a shared one would let one compartment's agent run
 # code in every other. So it's each compartment's own: goose asks its
@@ -63,7 +63,7 @@ ro ~/.config/goose/recipes
 ro ~/.config/goose/custom_providers
 private ~/.local/share/goose
 private ~/.local/state/goose
-# goose's desktop app (compart goose-desktop) keeps Electron's state
+# goose's desktop app keeps Electron's state
 # (e.g., cookies, local storage, and its logs) here, beside goose's own.
 private ~/.config/Goose
 
@@ -101,11 +101,11 @@ private $XDG_RUNTIME_DIR/cc-socks
 # here, except pi's agent directory, which is each compartment's own:
 # pi writes lock files beside the files it reads (e.g.,
 # trust.json.lock), and its own state there. Your shared pi setup is
-# read-only inside it (compart pi rewrites models.json before the
-# compartment starts). Each compartment has its own trust.json, so an
-# agent can't mark another project trusted. auth.json isn't shared:
-# compart pi passes the engine's key in pi's environment, and an
-# agent shouldn't read your other logins.
+# read-only inside it (a site's compart pi may rewrite models.json
+# before the compartment starts). Each compartment has its own
+# trust.json, so an agent can't mark another project trusted. auth.json
+# isn't shared, since an agent shouldn't read your logins; give pi a
+# model provider's key in its environment instead.
 ro ~/.pi
 private ~/.pi/agent
 private ~/.pi/agent/sessions

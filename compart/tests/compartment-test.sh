@@ -5,7 +5,9 @@
 #   tests/compartment-test.sh
 # It uses this directory's compart-workspace, compart-enter, and lib/, makes two scratch
 # projects ~/projects/,compartment-test-a and -b, and removes them and
-# their dossiers when it's done.
+# their dossiers when it's done. It checks each of compart's own
+# harnesses' nono profiles; to check more (e.g., your site's), name
+# them, space-separated, in COMPART_TEST_EXTRA_PROFILES.
 set -eu
 
 if [ -n "${NONO_CAP_FILE:-}" ]; then
@@ -13,6 +15,7 @@ if [ -n "${NONO_CAP_FILE:-}" ]; then
   exit 2
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
+profiles="compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${COMPART_TEST_EXTRA_PROFILES:-}"
 a="$HOME/projects/,compartment-test-a"
 b="$HOME/projects/,compartment-test-b"
 marker=",compartment-test-$$"
@@ -178,7 +181,7 @@ check "a compartment can't see another workspace" "$r" unseen
 # profile may grant more than it seems, e.g., all of /run); what it
 # grants is.
 if [ "${COMPART_VIEW:-allowlist}" = allowlist ]; then
-  for prof in compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose compart-goose-desktop; do
+  for prof in $profiles; do
     for p in /etc/shadow /var/log /run/docker.sock \
       "${XDG_RUNTIME_DIR:-/nonexistent}/bus" "$HOME/.ssh" "$HOME/.gnupg" \
       "$HOME/.bash_history" "$HOME/.local/share/keyrings"; do
@@ -471,7 +474,7 @@ r=$([ "$(wc -l < "$a/,sockets.list")" -gt 0 ] && echo some || echo none)
 check "the sweep listed the VM's sockets" "$r" some
 # Shared on purpose, as compartment-paths says.
 shared=$(awk -v home="$HOME" '$1 == "shared" { sub("^~", home, $2); print $2 }' "$repo/lib/compartment-paths" | tr '\n' ' ')
-for prof in compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose compart-goose-desktop; do
+for prof in $profiles; do
   r=$(run_in "$a" "nono run -s --profile $prof --allow-cwd -- python3 ,compartment-sweep.py sockets ,sockets.list $spd" --nono-profile "$prof")
   check "$prof: no socket on the VM is reachable, but those allowed" "$(printf '%s\n' "$r" | grep '^CONNECTS' || :)" ""
   if [ -S "$spd" ]; then

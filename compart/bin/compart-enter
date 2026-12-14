@@ -24,7 +24,7 @@
 # It forwards no ports in either direction, and doesn't map any address
 # to the VM's loopback, except:
 # - each --forward-port PORT: a connection to 127.0.0.1:PORT inside
-#   reaches 127.0.0.1:PORT on the VM (e.g., the local AI engine's tunnel).
+#   reaches 127.0.0.1:PORT on the VM (e.g., a local model server).
 # - each --expose-port PORT (compart passes the dossier's
 #   policy/expose-ports): a connection to 127.0.0.1:PORT on the VM
 #   reaches the agent's server on PORT inside.
