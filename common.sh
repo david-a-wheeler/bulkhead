@@ -343,6 +343,18 @@ fetch_asset() {
     return 1
   fi
 }
+# install_root_tree SRC DEST: copy directory SRC to DEST, owned by
+# root and writable only by root, with no setuid or setgid bits, so no
+# agent can change it. It's copied beside the old one, then swapped in,
+# so a failure leaves the old one working.
+install_root_tree() {
+  sudo rm -rf "${2:?}.new"
+  sudo cp -R "$1" "$2.new"
+  sudo chown -R root:root "$2.new"
+  sudo chmod -R go-w,u-s,g-s "$2.new"
+  sudo rm -rf "$2"
+  sudo mv "$2.new" "$2"
+}
 # Usage: archive_names_ok < NAMES
 # Fails, naming each one, if any archive member name on stdin (e.g.,
 # from "tar tzf") is absolute or has a ".." component, so it could unpack

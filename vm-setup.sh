@@ -48,6 +48,20 @@ install_rendered() {
   rm -f "$TMPDIR/rendered"
 }
 
+# jq_update FILE FILTER [JQ-OPTION...]: apply jq's FILTER to the JSON
+# in FILE ("{}" if it's missing or empty), rewriting FILE in place (so a
+# sandbox's grant of it, which follows the file, still sees it) only if
+# that changes it. So your own settings there stay.
+jq_update() {
+  ju_file="$1"
+  ju_filter="$2"
+  shift 2
+  [ -s "$ju_file" ] || printf '%s' '{}' > "$ju_file"
+  jq "$ju_filter" "$ju_file" "$@" > "$TMPDIR/jq-update.json"
+  cmp -s "$TMPDIR/jq-update.json" "$ju_file" || cat "$TMPDIR/jq-update.json" > "$ju_file"
+  rm -f "$TMPDIR/jq-update.json"
+}
+
 echo "== Installing base packages =="
 # openssh/avahi/cups/nftables per architecture.md's discovery+services
 # phase. curl has to land here, before anything else (the gh repo setup
@@ -202,10 +216,10 @@ echo "== Installing nono agent profiles (config.sh's NONO_AGENT_PROFILES) =="
 # installed one is left alone, with a notice printed if a newer version
 # exists, so upgrading stays a deliberate, on-request choice per VM.
 outdated_notices=""
+outdated_json="$(nono outdated --json 2>/dev/null)" || outdated_json='[]'
 for pack in $NONO_AGENT_PROFILES; do
   if nono list --installed --json 2>/dev/null \
       | jq -e --arg p "$pack" '.packages[$p]' >/dev/null 2>&1; then
-    outdated_json="$(nono outdated --json 2>/dev/null)" || outdated_json='[]'
     versions="$(printf '%s' "$outdated_json" \
       | jq -r --arg p "$pack" '.[] | select(.key == $p) | "\(.installed) \(.latest)"')"
     if [ -n "$versions" ]; then
@@ -235,46 +249,23 @@ echo "== Speech: Piper as speech-dispatcher's default voice =="
 "$SCRIPT_DIR/vm-piper-install.sh"
 "$SCRIPT_DIR/vm-speech-setup.sh"
 
-echo "== Installing vm-git-helper (git credential helper) =="
-# Plain file, no templating needed: it takes the secret name as an
-# argument rather than having one baked in (see below), so it's
-# installed the same way as heroku-session/gh-session, not rendered.
-sudo install -m 755 "$SCRIPT_DIR/vm-git-helper" /usr/local/bin/
-
-# One credential.<url>.helper per GIT_SECRETS entry, each with its
-# secret name baked directly into the config line: git resolves which
-# one applies to a given remote itself (by URL), so vm-git-helper never
-# has to parse "host=" out of git's own stdin protocol or carry a
-# host->name lookup table of its own. Plain "git config" (not --add):
-# idempotent, re-running this always leaves exactly one entry per host,
-# never accumulating duplicates.
-for pair in $GIT_SECRETS; do
-  host="${pair%%:*}"
-  secret="${pair#*:}"
-  # Absolute path, not bare "vm-git-helper": a bare name here is a git
-  # convention meaning "run git-credential-<name>" (like "store" means
-  # git-credential-store), not "execute this literally" - confirmed
-  # directly, a bare name fails with "'credential-vm-git-helper' is not
-  # a git command" instead of ever running our script.
-  git_config_set "credential.https://${host}.helper" "/usr/local/bin/vm-git-helper ${secret}"
-done
-
-echo "== Installing secrets-client (generic secrets-server CLI, used by heroku-session/gh-session) =="
-# Installed without a ".py" extension (see secrets-client.template.py):
-# callers shouldn't need to know or care this happens to be Python.
+echo "== Installing bulkhead's commands =="
+# secrets-client asks the Mac's secrets server for a secret (see
+# secrets-client.template.py); vm-git-helper, heroku-session, and
+# gh-session use it. claude-unsandboxed is the last resort when nono
+# won't run. noclaude and nopi are old names for compart claude and
+# compart pi, and bulkhead-copy-claude-history is transitional.
 install_rendered secrets-client.template.py /usr/local/bin/secrets-client 755 SECRETS_SERVER_PORT
-
-echo "== Installing heroku-session and gh-session (secrets-client wrappers) =="
-# Plain files, no templating needed: install directly rather than via
-# render_template. Any shell can run these (they're just executables on
-# $PATH).
-sudo install -m 755 "$SCRIPT_DIR/heroku-session" "$SCRIPT_DIR/gh-session" /usr/local/bin/
-# noclaude and nopi are the old names for "compart claude" and
-# "compart pi", kept as shims. claude-unsandboxed is the last-resort
-# failsafe for when nono itself won't run. bulkhead-copy-claude-history
-# is transitional.
-sudo install -m 755 "$SCRIPT_DIR/noclaude" "$SCRIPT_DIR/nopi" "$SCRIPT_DIR/claude-unsandboxed" \
+sudo install -m 755 "$SCRIPT_DIR/vm-git-helper" "$SCRIPT_DIR/heroku-session" "$SCRIPT_DIR/gh-session" \
+  "$SCRIPT_DIR/claude-unsandboxed" "$SCRIPT_DIR/noclaude" "$SCRIPT_DIR/nopi" \
   "$SCRIPT_DIR/bulkhead-copy-claude-history" /usr/local/bin/
+sudo install -m 755 "$SCRIPT_DIR/check-prose-style.sh" /usr/local/bin/check-prose-style
+# git's credential helper for each GIT_SECRETS host: git picks the one
+# for a remote by its URL. An absolute path, since git takes a bare name
+# to mean git-credential-NAME.
+for pair in $GIT_SECRETS; do
+  git_config_set "credential.https://${pair%%:*}.helper" "/usr/local/bin/vm-git-helper ${pair#*:}"
+done
 
 echo "== Configuring git niceties =="
 configure_git_niceties
@@ -318,7 +309,6 @@ install_managed_block "$SCRIPT_DIR/vm-profile-block.sh" "$HOME/.profile"
 # without Claude Code. Root-owned, like compart, so no agent can change
 # them ("git commit --no-verify" still skips the hook: it's a style
 # check, not a security control).
-sudo install -m 755 "$SCRIPT_DIR/check-prose-style.sh" /usr/local/bin/check-prose-style
 site_new=/usr/local/etc/compart.new
 sudo rm -rf "$site_new"
 sudo install -d -m 755 "$site_new" "$site_new/harnesses" "$site_new/git-hooks"
@@ -362,9 +352,8 @@ if [ "$want_claude" = true ]; then
   # The "any(...)" check is what makes this idempotent: skip if an entry
   # calling this hook is already present (whatever its matcher), so
   # re-running vm-setup.sh never appends a duplicate.
-  settings_file="$HOME/.claude/settings.json"
-  [ -s "$settings_file" ] || printf '%s' '{}' > "$settings_file"
-  jq '
+  # shellcheck disable=SC2016 # jq's own variables.
+  jq_update "$HOME/.claude/settings.json" '
     (.hooks.PreToolUse // []) as $existing
     | if ($existing | any(.hooks[]?.command == "~/.claude/hooks/check-prose-style.sh"))
       then .
@@ -378,9 +367,7 @@ if [ "$want_claude" = true ]; then
           }]
         }])
       end
-  ' "$settings_file" > "$TMPDIR/claude-settings.json.rendered"
-  cp "$TMPDIR/claude-settings.json.rendered" "$settings_file"
-  rm -f "$TMPDIR/claude-settings.json.rendered"
+  '
 fi
 
 echo "== Managing ~/.bash_aliases block (editor, BULKHEAD_AUTH_SESSION) =="
@@ -439,10 +426,7 @@ npm install -g --prefix "$TMPDIR/pi" --ignore-scripts --no-audit --no-fund \
   --cache "$npm_cache" --before "$pi_before" "$pi_spec"
 if ! diff -rq --no-dereference "$TMPDIR/pi/lib/node_modules/$pi_package" "$pi_dir" >/dev/null 2>&1; then
   sudo mkdir -p "$(dirname "$pi_dir")"
-  sudo rm -rf "$pi_dir"
-  sudo cp -R "$TMPDIR/pi/lib/node_modules/$pi_package" "$pi_dir"
-  sudo chown -R root:root "$pi_dir"
-  sudo chmod -R go-w "$pi_dir"
+  install_root_tree "$TMPDIR/pi/lib/node_modules/$pi_package" "$pi_dir"
   # A relative link (../lib/node_modules/...), so it works from here too.
   sudo cp -P "$TMPDIR/pi/bin/pi" /usr/local/bin/pi
   echo "Installed pi $(jq -r .version "$pi_dir/package.json")${pi_have:+ (was $pi_have)}."
@@ -467,30 +451,24 @@ elif [ "$(readlink "$pi_agents" 2> /dev/null)" != "$HOME/.agents/AGENTS.md" ]; t
   echo "WARNING: $pi_agents isn't a link to ~/.agents/AGENTS.md, so pi doesn't get the shared instructions." >&2
 fi
 sudo install -d -m 755 /usr/local/libexec/bulkhead
+# The engine's harnesses' jq programs, and our pi extensions:
+# pi-prose-style.js makes pi check what it writes with
+# check-prose-style, as Claude Code's hook does, and pi-next-steps.js
+# has pi act on NEXT-STEPS.md once it's done. Root-owned, so no
+# sandboxed agent can change them.
 sudo install -m 644 "$SCRIPT_DIR/infer-models.jq" "$SCRIPT_DIR/pi-models.jq" "$SCRIPT_DIR/goose-llama-swap.jq" \
-  /usr/local/libexec/bulkhead/
+  "$SCRIPT_DIR/pi-prose-style.js" "$SCRIPT_DIR/pi-next-steps.js" /usr/local/libexec/bulkhead/
 # pi's thinking defaults, unless you've set your own (pi saves the
 # level you pick): think at "high", with 32768 tokens for it instead of
 # pi's 16384. Qwen evaluated Qwen3.8-27B's coding with up to 32768
 # tokens per turn. pi treats "xhigh" as "high", so this budget is
-# pi's most. Other settings in the file are kept.
-pi_settings="$HOME/.pi/agent/settings.json"
-mkdir -p "$(dirname "$pi_settings")"
-[ -s "$pi_settings" ] || printf '%s' '{}' > "$pi_settings"
-# Our pi extensions: pi-prose-style.js makes pi check what it writes
-# with check-prose-style, as Claude Code's hook does, and
-# pi-next-steps.js has pi act on NEXT-STEPS.md once it's done. They're
-# root-owned, like the checker, so a sandboxed agent can't edit them.
-sudo install -m 644 "$SCRIPT_DIR/pi-prose-style.js" \
-  "$SCRIPT_DIR/pi-next-steps.js" /usr/local/libexec/bulkhead/
-jq '.defaultThinkingLevel //= "high" | .thinkingBudgets.high //= 32768
+# pi's most. And our extensions (above). Other settings stay.
+mkdir -p "$HOME/.pi/agent"
+# shellcheck disable=SC2016 # jq's own variables.
+jq_update "$HOME/.pi/agent/settings.json" '.defaultThinkingLevel //= "high" | .thinkingBudgets.high //= 32768
     | reduce ($ARGS.positional[] | "/usr/local/libexec/bulkhead/" + .) as $ext
         (.; .extensions |= (. // [] | if any(. == $ext) then . else . + [$ext] end))' \
-  "$pi_settings" --args pi-prose-style.js pi-next-steps.js \
-  > "$TMPDIR/pi-settings.json.rendered"
-cmp -s "$TMPDIR/pi-settings.json.rendered" "$pi_settings" ||
-  cp "$TMPDIR/pi-settings.json.rendered" "$pi_settings"
-rm -f "$TMPDIR/pi-settings.json.rendered"
+  --args pi-prose-style.js pi-next-steps.js
 # my-gen-image makes and edits images with the engine's image models,
 # from any client with a shell. agents/ holds what clients look for in
 # ~/.agents, e.g., its skill (agents/skills/my-gen-image), where Agent
@@ -555,6 +533,20 @@ elif [ -n "$goose_have" ]; then
 else
   die "can't choose a goose release (is GitHub reachable?)."
 fi
+# fetch_goose FILE: download goose $goose_tag's FILE into $release_tmp,
+# checked as fetch_asset checks it, then check that GitHub attests that
+# goose's own release workflow built it from that tag. gh needs a token
+# to ask; the public read-only one is enough.
+fetch_goose() {
+  fetch_asset aaif-goose/goose "$goose_tag" "$1" ||
+    die "can't download goose $goose_tag's $1."
+  fg_token="$(secrets-client --context "vm-setup.sh: check goose's $1" --get GH_PUBLIC_TOKEN)" ||
+    die "can't get GH_PUBLIC_TOKEN, which gh needs to check goose's build."
+  GH_TOKEN="$fg_token" gh attestation verify "$release_tmp/$1" \
+    --repo aaif-goose/goose --source-ref "refs/tags/$goose_tag" \
+    --signer-workflow aaif-goose/goose/.github/workflows/release.yml > /dev/null ||
+    die "GitHub doesn't attest that goose's release workflow built $1 for $goose_tag."
+}
 # keep_goose WHAT HAVE: true, saying why, if we should keep version HAVE
 # of WHAT (empty if it isn't installed) instead of installing
 # $goose_tag: it's the same, we couldn't choose a release, or HAVE is
@@ -573,14 +565,7 @@ keep_goose() {
 }
 if ! keep_goose goose "$goose_have"; then
   echo "Downloading, checking, and installing goose $goose_tag${goose_have:+ (replacing $goose_have)}..."
-  fetch_asset aaif-goose/goose "$goose_tag" "$goose_file" ||
-    die "can't download goose $goose_tag's $goose_file."
-  goose_gh_token="$(secrets-client --context "vm-setup.sh: check goose's build" --get GH_PUBLIC_TOKEN)" ||
-    die "can't get GH_PUBLIC_TOKEN, which gh needs to check goose's build."
-  GH_TOKEN="$goose_gh_token" gh attestation verify "$release_tmp/$goose_file" \
-    --repo aaif-goose/goose --source-ref "refs/tags/$goose_tag" \
-    --signer-workflow aaif-goose/goose/.github/workflows/release.yml > /dev/null ||
-    die "GitHub doesn't attest that goose's release workflow built $goose_file for $goose_tag."
+  fetch_goose "$goose_file"
   tar tzf "$release_tmp/$goose_file" > "$release_tmp/names"
   archive_names_ok < "$release_tmp/names" || die "$goose_file has an unsafe file name."
   mkdir "$release_tmp/unpack"
@@ -609,14 +594,7 @@ if [ "$GOOSE_DESKTOP" != yes ]; then
 elif ! keep_goose "goose's desktop app" "$desktop_have"; then
   echo "Downloading (about 150 MB), checking, and installing goose's desktop app $goose_tag${desktop_have:+ (replacing $desktop_have)}..."
   desktop_file="$(printf '%s\n' "$desktop_pattern" | sed "s/@VERSION@/${goose_tag#v}/")"
-  fetch_asset aaif-goose/goose "$goose_tag" "$desktop_file" ||
-    die "can't download goose $goose_tag's $desktop_file."
-  goose_gh_token="$(secrets-client --context "vm-setup.sh: check goose's desktop build" --get GH_PUBLIC_TOKEN)" ||
-    die "can't get GH_PUBLIC_TOKEN, which gh needs to check goose's build."
-  GH_TOKEN="$goose_gh_token" gh attestation verify "$release_tmp/$desktop_file" \
-    --repo aaif-goose/goose --source-ref "refs/tags/$goose_tag" \
-    --signer-workflow aaif-goose/goose/.github/workflows/release.yml > /dev/null ||
-    die "GitHub doesn't attest that goose's release workflow built $desktop_file for $goose_tag."
+  fetch_goose "$desktop_file"
   dpkg-deb --fsys-tarfile "$release_tmp/$desktop_file" > "$release_tmp/desktop.tar"
   rm "$release_tmp/$desktop_file"
   tar tf "$release_tmp/desktop.tar" > "$release_tmp/names"
@@ -629,14 +607,7 @@ elif ! keep_goose "goose's desktop app" "$desktop_have"; then
   unpacked_tree_ok "$app" || die "$desktop_file has an unsafe file."
   [ -f "$app/Goose" ] && [ -f "$app/resources/bin/goose" ] ||
     die "$desktop_file has no Goose app."
-  # Copied beside the old one, then swapped in, so a failure leaves the
-  # old one working. Root-owned, so no agent can change it.
-  sudo rm -rf "${desktop_dir:?}.new"
-  sudo cp -R "$app" "$desktop_dir.new"
-  sudo chown -R root:root "$desktop_dir.new"
-  sudo chmod -R go-w,u-s,g-s "$desktop_dir.new"
-  sudo rm -rf "${desktop_dir:?}"
-  sudo mv "$desktop_dir.new" "$desktop_dir"
+  install_root_tree "$app" "$desktop_dir"
   echo "Installed goose's desktop app $goose_tag${desktop_have:+ (was $desktop_have)}."
 fi
 rm -rf "${release_tmp:?}"
