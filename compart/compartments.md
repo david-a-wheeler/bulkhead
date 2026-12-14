@@ -990,34 +990,24 @@ bwrap every agent would share those paths. bwrap starts from the real
 filesystem, so agents use the tools installed on the VM, and it leaves
 access control to nono.
 
-A compartment sees one of two views of the filesystem (TRANSITIONAL;
-`COMPART_VIEW` picks one):
+A compartment's filesystem is an empty root with only what the
+harness's nono profile grants (as nono resolves it at launch,
+read-only where nono says read), what nono itself needs before it
+sandboxes the agent (its config and state, and the dossier's `logs/`),
+and what we provide (our own `/proc`, `/dev`, `/run`, and `/tmp`, and
+the symlinks in `/`, `/etc`, and `/var`, which hold only their
+targets' names). A grant inside `/dev`, `/proc`, `/run`, or `/tmp`
+means only the compartment's own (plus, in `/run`, what
+`compartment-paths` lists), never the VM's (`linux-host-compat` grants
+all of `/run`, for one). Anything else (an unknown socket, another
+workspace, `~/.ssh`) isn't there at all, so we needn't find each thing
+to hide. `tests/compartment-test.sh` checks, under each harness's
+profile, that what nono doesn't grant is absent and what it grants is
+present. Each writable grant starts as the compartment's own private
+copy (see below), and `compartment-paths` applies last.
 
-- `allowlist` (the default): an empty root with only what the
-  harness's nono profile grants (as nono resolves it at launch,
-  read-only where nono says read), what nono itself needs before it
-  sandboxes the agent (its config and state, and the dossier's
-  `logs/`), and what we provide (our own `/proc`, `/dev`, `/run`, and
-  `/tmp`, and the symlinks in `/`, `/etc`, and `/var`, which hold only
-  their targets' names). A grant inside `/dev`, `/proc`, `/run`, or
-  `/tmp` means only the compartment's own (plus, in `/run`, what
-  `compartment-paths` lists), never the VM's (`linux-host-compat`
-  grants all of `/run`, for one). Anything else (an unknown socket, another workspace, `~/.ssh`)
-  isn't there at all, so we needn't find each thing to hide.
-  `tests/compartment-test.sh` checks, under each harness's profile,
-  that what nono doesn't grant is absent and what it grants is present.
-- `full`, the fallback (`COMPART_VIEW=full compart claude`): the VM's
-  whole filesystem, with what we've found must be hidden or replaced
-  (below). nono still denies everything it doesn't grant. If something
-  works only with `full`, the allowlist view is missing a path; once
-  it's gone a while without that, `full` goes.
-
-Both start each compartment's writable grants as private copies (see
-below), and apply `compartment-paths` last.
-
-bwrap (bubblewrap) runs unprivileged in a nested user namespace and,
-in the full view, starts from the real filesystem (`--dev-bind / /`), except `/dev`,
-which is the compartment's own minimal one (`--dev /dev`) with its own
+bwrap (bubblewrap) runs unprivileged in a nested user namespace. Its
+`/dev` is the compartment's own minimal one (`--dev /dev`) with its own
 ptys. The VM's `/dev/pts` holds every terminal, yours and other
 agents', all owned by you, so with it an agent could read another
 terminal's input (e.g., a password you type) or write into it. It then mounts

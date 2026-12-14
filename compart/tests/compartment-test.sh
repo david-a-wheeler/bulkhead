@@ -65,8 +65,7 @@ check() {
 # command in DIR's compartment, as compart would (prepare the
 # workspace first). As compart does, the compartment is
 # built for the nono profile the command runs (its "--profile NAME"),
-# or pi's if it runs none. Set COMPART_VIEW=full to test the old view
-# (TRANSITIONAL).
+# or pi's if it runs none.
 run_in() {
   d="$1"
   c="$2"
@@ -188,26 +187,24 @@ fi
 # Other workspaces are hidden, but not its own dossier's inbox.
 r=$(run_in "$a" "[ -e $b ] && echo seen || echo unseen")
 check "a compartment can't see another workspace" "$r" unseen
-# In the allowlist view, what nono doesn't grant isn't there at all
+# What nono doesn't grant isn't there at all
 # (each of these exists on the VM), under each harness's profile (a
 # profile may grant more than it seems, e.g., all of /run); what it
 # grants is.
-if [ "${COMPART_VIEW:-allowlist}" = allowlist ]; then
-  for prof in $profiles; do
-    for p in /etc/shadow /var/log /run/docker.sock \
-      "${XDG_RUNTIME_DIR:-/nonexistent}/bus" "$HOME/.ssh" "$HOME/.gnupg" \
-      "$HOME/.bash_history" "$HOME/.local/share/keyrings"; do
-      [ -e "$p" ] || continue
-      r=$(run_in "$a" "[ -e $p ] && echo there || echo absent" --nono-profile "$prof")
-      check "allowlist view, $prof: $p (not granted) isn't there" "$r" absent
-    done
-    for p in /usr/bin/python3 /etc/passwd /etc/resolv.conf "$HOME/.gitconfig" "$HOME/.agents"; do
-      [ -e "$p" ] || continue
-      r=$(run_in "$a" "[ -e $p ] && echo there || echo absent" --nono-profile "$prof")
-      check "allowlist view, $prof: $p (granted) is there (so the check works)" "$r" there
-    done
+for prof in $profiles; do
+  for p in /etc/shadow /var/log /run/docker.sock \
+    "${XDG_RUNTIME_DIR:-/nonexistent}/bus" "$HOME/.ssh" "$HOME/.gnupg" \
+    "$HOME/.bash_history" "$HOME/.local/share/keyrings"; do
+    [ -e "$p" ] || continue
+    r=$(run_in "$a" "[ -e $p ] && echo there || echo absent" --nono-profile "$prof")
+    check "$prof: $p (not granted) isn't there" "$r" absent
   done
-fi
+  for p in /usr/bin/python3 /etc/passwd /etc/resolv.conf "$HOME/.gitconfig" "$HOME/.agents"; do
+    [ -e "$p" ] || continue
+    r=$(run_in "$a" "[ -e $p ] && echo there || echo absent" --nono-profile "$prof")
+    check "$prof: $p (granted) is there (so the check works)" "$r" there
+  done
+done
 r=$(run_in "$a" "[ -d $a.dossier/inbox ] && [ ! -e $a.dossier/policy ] && echo ok")
 check "a compartment sees only its dossier's inbox, outbox, and logs" "$r" ok
 # nono, run as compart runs it, logs to the dossier (not to stderr,
@@ -435,12 +432,10 @@ except OSError as e:
     print(errno.errorcode[e.errno])' /var/run/nscd/socket"
 r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$nscd\"")
 check "nscd's socket is refused, not blocked" "$r" ECONNREFUSED
-# And so is SSSD's (in the allowlist view; see compart-enter).
-if [ "${COMPART_VIEW:-allowlist}" = allowlist ]; then
-  sss="${nscd%/var/run/nscd/socket}/var/lib/sss/pipes/nss"
-  r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$sss\"")
-  check "SSSD's socket is refused, not blocked" "$r" ECONNREFUSED
-fi
+# And so is SSSD's (see compart-enter).
+sss="${nscd%/var/run/nscd/socket}/var/lib/sss/pipes/nss"
+r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$sss\"")
+check "SSSD's socket is refused, not blocked" "$r" ECONNREFUSED
 # And so is the system D-Bus: a stand-in, never the VM's real bus.
 bus="${nscd%/var/run/nscd/socket}/run/dbus/system_bus_socket"
 r=$(run_in "$a" "nono run -s --profile compart-sh --allow-cwd -- sh -c \"$bus\"")

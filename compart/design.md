@@ -71,12 +71,13 @@ can't bring back a shared `/tmp`.
 
 ## Start each compartment's view empty
 
-In the default ("allowlist") view, a compartment's filesystem starts
-empty, and we bind in only what the harness's nono profile grants (as
+A compartment's filesystem starts empty, and we bind in only what the harness's nono profile grants (as
 nono resolves it), plus what nono itself needs. So an unknown socket,
 another workspace, or `~/.ssh` isn't there at all, and we needn't find
-each thing to hide. The older "full" view (the VM's whole filesystem,
-minus what we hide) remains only as a transitional fallback.
+each thing to hide. We started with the opposite (the VM's whole
+filesystem, minus what we'd found must be hidden), and dropped it once
+the empty start had proven itself: a list of what to hide is never
+done, and it was more code to review.
 
 ## Private by default
 

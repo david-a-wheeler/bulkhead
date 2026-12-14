@@ -176,13 +176,24 @@ fh="$wst/home"
 mkdir -p "$fh/projects/p1/sub" "$fh/sensitive/s1" "$fh/other" "$fh/junk/sub" "$fh/.claude" "$fh/.ssh"
 : > "$fh/.claude/CLAUDE.md"
 fhp="$(cd "$fh" && pwd -P)"
-# These tests check what the two views share, in the full view, which
-# needs no nono profile; the allowlist view's own tests set it
-# (TRANSITIONAL: when the full view goes, they all use a stand-in nono).
 wsenv() {
   env -u CLAUDE_CONFIG_DIR -u COMPART_KEY -u XDG_STATE_HOME -u XDG_CONFIG_HOME -u NONO_LOG_FILE HOME="$fh" XDG_RUNTIME_DIR=/run/user/9 \
-    COMPART_VIEW=full COMPART_SITE_DIR="$wst/site" "$@"
+    COMPART_SITE_DIR="$wst/site" "$@"
 }
+# compart-enter needs a nono profile, so a stand-in nono shows these:
+# "plain" grants nothing, and the rest are for the tests of grants
+# below. enter runs compart-enter with it, as wsenv would.
+mkdir -p "$wst/np-bin"
+{
+  printf '#!/bin/sh\ncase "$3" in\n'
+  printf '  good) echo %s ;;\n' "'{\"filesystem\": {\"grants\": [{\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fh/.newtool\"}, {\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fh/.cache\"}, {\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fhp/projects/p1\"}, {\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"/dev/shm\"}, {\"access\": \"read\", \"type\": \"directory\", \"path\": \"$fh/.readonly\"}, {\"access\": \"read\", \"type\": \"directory\", \"path\": \"/run\"}]}}'"
+  printf '  holdsws) echo %s ;;\n' "'{\"filesystem\": {\"grants\": [{\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fhp/projects\"}]}}'"
+  printf "  nogrants) echo '{}' ;;\n"
+  printf "  plain) echo '{\"filesystem\": {\"grants\": []}}' ;;\n"
+  printf '  *) exit 1 ;;\nesac\n'
+} > "$wst/np-bin/nono"
+chmod 755 "$wst/np-bin/nono"
+enter() { wsenv PATH="$wst/np-bin:$PATH" "$SCRIPT_DIR/bin/compart-enter" "$@"; }
 # A copy of compart whose compart-enter runs stub-enter, from PATH, as
 # each test gives it: e.g., a stand-in that prints its arguments.
 mkdir -p "$wst/site" "$wst/c"
@@ -194,7 +205,7 @@ run_ws() {
   (cd "$1" && shift && wsenv "$SCRIPT_DIR/bin/$@")
 }
 cinfo() { wsenv bin/compart-workspace "$@"; }
-compart_dry() { run_ws "$1" compart-enter --dry-run cmd 'a b'; }
+compart_dry() { (cd "$1" && enter --dry-run --nono-profile plain cmd 'a b'); }
 prep() { run_ws "$1" compart-workspace prepare --yes > /dev/null; }
 central="$fhp/.local/state/compart/dossiers"
 
@@ -269,7 +280,7 @@ compart_dry "$fh/projects/,My_Long.Project" | tr '\n' '|' | grep -qF -- "|--host
 # whatever TMPDIR was; nothing in the workspace (which its agent
 # controls, e.g., a .tmp that's a symlink) is mounted at /tmp.
 ln -s "$fh/projects/p1.dossier/policy" "$fh/projects/p1/sub/.tmp"
-(cd "$fh/projects/p1/sub" && TMPDIR="$fh" wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run cmd) |
+(cd "$fh/projects/p1/sub" && TMPDIR="$fh" enter --dry-run --nono-profile plain cmd) |
   tr '\n' '|' > "$tmp/dry"
 grep -qF -- "|--setenv|TMPDIR|/tmp|" "$tmp/dry" || failed "compartment TMPDIR is /tmp"
 grep -qF -- "|--bind|$fhp/projects/p1.dossier/state/tmp|/tmp|" "$tmp/dry" || failed "compartment /tmp is in the dossier"
@@ -314,11 +325,14 @@ for want in "|--dev|/dev|--tmpfs|/dev/shm|" "|--tmpfs|/run|" "|--perms|0700|--di
   "|--|$SCRIPT_DIR/lib/new-session-keyring|cmd|a b|"; do
   case "$dry" in *"$want"*) ;; *) failed "compartment arguments lack $want" ;; esac
 done
-# Other workspaces are hidden: ~/projects is empty but for this
-# workspace and its dossier's inbox and outbox.
+# Other workspaces aren't there: nothing in ~/projects is bound but this
+# workspace and its dossier's inbox, outbox, and logs.
+[ -z "$(printf '%s' "$dry" | tr '|' '\n' | grep "^$fhp/projects" |
+  grep -v "^$fhp/projects/p1\(/\|\$\)\|^$fhp/projects/p1.dossier/")" ] ||
+  failed "compartment binds another workspace: $dry"
 case "$dry" in
-  *"|--tmpfs|$fhp/projects|"*"|--bind|$fhp/projects/p1|$fhp/projects/p1|--bind|$fhp/projects/p1.dossier/inbox|$fhp/projects/p1.dossier/inbox|--bind|$fhp/projects/p1.dossier/outbox|$fhp/projects/p1.dossier/outbox|--bind|$fhp/projects/p1.dossier/logs|$fhp/projects/p1.dossier/logs|"*) ;;
-  *) failed "compartment doesn't hide other workspaces: $dry" ;;
+  *"|--bind|$fhp/projects/p1|$fhp/projects/p1|--bind|$fhp/projects/p1.dossier/inbox|$fhp/projects/p1.dossier/inbox|--bind|$fhp/projects/p1.dossier/outbox|$fhp/projects/p1.dossier/outbox|--bind|$fhp/projects/p1.dossier/logs|$fhp/projects/p1.dossier/logs|"*) ;;
+  *) failed "compartment doesn't bind its workspace and its dossier's inbox, outbox, and logs: $dry" ;;
 esac
 # /run is empty but for what compartment-paths lists, after the tmpfs.
 case "$dry" in *"|--tmpfs|/run|"*"|--bind|"*"run%user%9%cc-socks|/run/user/9/cc-socks|"*) ;;
@@ -327,79 +341,64 @@ case "$dry" in *"|--tmpfs|/run|"*"|--bind|"*"run%user%9%cc-socks|/run/user/9/cc-
 # default, unless compartment-paths covers it; a grant holding the
 # workspace, or a profile nono can't show, stops the launch. A stand-in
 # nono shows profiles "good" and "holdsws".
-mkdir -p "$wst/np-bin" "$fh/.newtool"
-{
-  printf '#!/bin/sh\ncase "$3" in\n'
-  printf '  good) echo %s ;;\n' "'{\"filesystem\": {\"grants\": [{\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fh/.newtool\"}, {\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fh/.cache\"}, {\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fhp/projects/p1\"}, {\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"/dev/shm\"}, {\"access\": \"read\", \"type\": \"directory\", \"path\": \"$fh/.readonly\"}, {\"access\": \"read\", \"type\": \"directory\", \"path\": \"/run\"}]}}'"
-  printf '  holdsws) echo %s ;;\n' "'{\"filesystem\": {\"grants\": [{\"access\": \"readwrite\", \"type\": \"directory\", \"path\": \"$fhp/projects\"}]}}'"
-  printf "  nogrants) echo '{}' ;;\n"
-  printf '  *) exit 1 ;;\nesac\n'
-} > "$wst/np-bin/nono"
-chmod 755 "$wst/np-bin/nono"
-npdry() { (cd "$fh/projects/p1" && wsenv PATH="$wst/np-bin:$PATH" "$SCRIPT_DIR/bin/compart-enter" --dry-run --nono-profile "$1" cmd 2>&1) | tr '\n' '|'; }
+mkdir -p "$fh/.newtool"
+npdry() { (cd "$fh/projects/p1" && enter --dry-run --nono-profile "$1" cmd 2>&1) | tr '\n' '|'; }
 npout="$(npdry good)"
 newtool="$fhp/projects/p1.dossier/state/$(printf '%s' "${fh#/}/.newtool" | tr '/' '%')"
 case "$npout" in *"|--bind|$newtool|$fh/.newtool|"*) ;; *) failed "an uncovered writable directory isn't private: $npout" ;; esac
 [ "$(printf '%s' "$npout" | grep -o "|$fh/.cache|" | wc -l)" -eq 1 ] || failed "a covered writable directory was mounted twice: $npout"
-case "$npout" in *"|$fh/.readonly|"*) failed "a read-only grant was made private: $npout" ;; esac
+case "$npout" in *"%.readonly|"*) failed "a read-only grant was made private: $npout" ;; esac
 npdry holdsws | grep -q "holds the workspace" || failed "a grant holding the workspace didn't stop the launch"
 npdry missing | grep -q "not starting" || failed "a profile nono can't show didn't stop the launch"
 npdry nogrants | grep -q "not starting" || failed "a profile with no grant list didn't stop the launch"
-# The allowlist view (COMPART_VIEW=allowlist) starts empty and binds
-# in only the grants: read-only ones read-only, an uncovered writable
-# directory as a private copy (as before), and the workspace after
-# them. It needs the profile, and refuses an unknown view.
-avout="$( (cd "$fh/projects/p1" && wsenv COMPART_VIEW=allowlist PATH="$wst/np-bin:$PATH" \
-  "$SCRIPT_DIR/bin/compart-enter" --dry-run --nono-profile good cmd 2>&1) | tr '\n' '|')"
-case "$avout" in *"|--dev-bind|/|/|"*) failed "the allowlist view binds the whole filesystem: $avout" ;; esac
-case "$avout" in *"|--unshare-pid|--proc|/proc|"*) ;; *) failed "the allowlist view lacks its own /proc: $avout" ;; esac
-case "$avout" in *"|--ro-bind-try|$fh/.readonly|$fh/.readonly|"*) ;; *) failed "the allowlist view doesn't bind a read grant read-only: $avout" ;; esac
-case "$avout" in *"|--bind|$newtool|$fh/.newtool|"*) ;; *) failed "the allowlist view doesn't make a writable directory private: $avout" ;; esac
-case "$avout" in *"|$fh/.readonly|"*"|--bind|$fhp/projects/p1|$fhp/projects/p1|"*) ;; *) failed "the allowlist view binds the workspace before the grants: $avout" ;; esac
-case "$avout" in *"|--bind-try|$fh/.local/state/compart/claude-credentials|"*) ;; *) failed "the allowlist view doesn't bind what's shared on purpose: $avout" ;; esac
-case "$avout" in *"-bind-try|/run|"*) failed "the allowlist view binds back the VM's /run: $avout" ;; esac
-# SSSD's socket gets the stand-in too, but only where / is ours.
-case "$avout" in *"|--ro-bind|$fhp/projects/p1.dossier/state/no-listener.sock|/var/lib/sss/pipes/nss|"*) ;; *) failed "the allowlist view lacks SSSD's stand-in socket: $avout" ;; esac
-case "$dry" in *"|/var/lib/sss/pipes/nss|"*) failed "the full view binds SSSD's stand-in socket into the VM's /var/lib" ;; esac
+# The compartment's view starts empty and binds in only the grants:
+# read-only ones read-only, an uncovered writable directory as a
+# private copy (as before), and the workspace after them. It needs the
+# profile.
+avout="$npout"
+case "$avout" in *"|--dev-bind|/|/|"*) failed "the view binds the whole filesystem: $avout" ;; esac
+case "$avout" in *"|--unshare-pid|--proc|/proc|"*) ;; *) failed "the view lacks its own /proc: $avout" ;; esac
+case "$avout" in *"|--ro-bind-try|$fh/.readonly|$fh/.readonly|"*) ;; *) failed "the view doesn't bind a read grant read-only: $avout" ;; esac
+case "$avout" in *"|--bind|$newtool|$fh/.newtool|"*) ;; *) failed "the view doesn't make a writable directory private: $avout" ;; esac
+case "$avout" in *"|$fh/.readonly|"*"|--bind|$fhp/projects/p1|$fhp/projects/p1|"*) ;; *) failed "the view binds the workspace before the grants: $avout" ;; esac
+case "$avout" in *"|--bind-try|$fh/.local/state/compart/claude-credentials|"*) ;; *) failed "the view doesn't bind what's shared on purpose: $avout" ;; esac
+case "$avout" in *"-bind-try|/run|"*) failed "the view binds back the VM's /run: $avout" ;; esac
+# SSSD's socket gets the stand-in too.
+case "$avout" in *"|--ro-bind|$fhp/projects/p1.dossier/state/no-listener.sock|/var/lib/sss/pipes/nss|"*) ;; *) failed "the view lacks SSSD's stand-in socket: $avout" ;; esac
 # glibc reaches nscd through /var/run, so its symlink must be there
 # (where we can list /var, as compart-enter can outside a sandbox).
 if [ -L /var/run ] && ls /var > /dev/null 2>&1; then
-  case "$avout" in *"|--symlink|$(readlink /var/run)|/var/run|"*) ;; *) failed "the allowlist view lacks the /var/run symlink: $avout" ;; esac
+  case "$avout" in *"|--symlink|$(readlink /var/run)|/var/run|"*) ;; *) failed "the view lacks the /var/run symlink: $avout" ;; esac
 fi
-(cd "$fh/projects/p1" && wsenv COMPART_VIEW=allowlist "$SCRIPT_DIR/bin/compart-enter" --dry-run cmd 2>&1) |
-  grep -q "needs --nono-profile" || failed "the allowlist view started without a profile"
-# The allowlist view is the default; --tidy builds no view, so it needs
-# no profile.
-(cd "$fh/projects/p1" && wsenv env -u COMPART_VIEW "$SCRIPT_DIR/bin/compart-enter" --dry-run cmd 2>&1) |
-  grep -q "needs --nono-profile" || failed "the allowlist view isn't the default"
-(cd "$fh/projects/p1" && wsenv env -u COMPART_VIEW XDG_RUNTIME_DIR="$fh/run" "$SCRIPT_DIR/bin/compart-enter" --tidy) ||
+(cd "$fh/projects/p1" && enter --dry-run cmd 2>&1) |
+  grep -q "needs --nono-profile" || failed "compart-enter started without a profile"
+# --tidy builds no view, so it needs no profile.
+(cd "$fh/projects/p1" && wsenv XDG_RUNTIME_DIR="$fh/run" "$SCRIPT_DIR/bin/compart-enter" --tidy) ||
   failed "compart-enter --tidy needed a profile"
-(cd "$fh/projects/p1" && wsenv COMPART_VIEW=nope "$SCRIPT_DIR/bin/compart-enter" --dry-run cmd > /dev/null 2>&1) &&
-  failed "compart-enter accepted COMPART_VIEW=nope"
 rm -r "$fh/.newtool"
 # The network namespace: pasta forwards nothing, unless asked.
 printf '%s\n' "$out" | sed -n 2p | grep -qx pasta || failed "compartment runs under pasta"
 for opt in --tcp-ports --udp-ports --udp-ns --tcp-ns --map-host-loopback --map-guest-addr; do
   printf '%s\n' "$out" | tr '\n' '|' | grep -qF -- "|$opt|none|" || failed "compartment pasta $opt none"
 done
-(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
   --forward-port 8089 --forward-port 8090 cmd) | tr '\n' '|' |
   grep -qF -- "|--tcp-ns|8089,8090|" || failed "compartment forwards ports"
-(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
   --forward-port 80x cmd) > /dev/null 2>&1 && failed "compartment forwarded a bad port"
-(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
   --expose-port 3000 --expose-port 4000 cmd) | tr '\n' '|' |
   grep -qF -- "|--tcp-ports|127.0.0.1/3000,4000|--host-lo-to-ns-lo|" || failed "compartment exposes ports"
 for bad in 80x 010 ''; do
-  (cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+  (cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
     --expose-port "$bad" cmd) > /dev/null 2>&1 && failed "compartment exposed the port '$bad'"
 done
 # The display's socket directory is bound read-only; only absolute.
-(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
   --display-dir /run/user/9/d/socket cmd) | tr '\n' '|' |
   grep -qF -- "|--ro-bind|/run/user/9/d/socket|/run/user/9/d/socket|" ||
   failed "compartment binds the display directory read-only"
-(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
   --display-dir d/socket cmd) > /dev/null 2>&1 && failed "compartment took a relative display directory"
 
 # compart's command line, with a stand-in stub-enter that prints its
@@ -480,7 +479,7 @@ chmod 755 "$wst/ebin/stub-enter"
 eargs() { (cd "$fh/projects/p1" && wsenv PATH="$wst/ebin:$PATH" "$cbin/compart" claude 2> /dev/null); }
 printf 'PGHOST=127.0.0.1\n# a comment\nFOO=a b=c $HOME\n' >> "$d1/policy/env"
 [ "$(eargs)" = 'P=127.0.0.1|F=a b=c $HOME|' ] || failed "compart: env: $(eargs)"
-for bad in NONO_PROFILE=x COMPART_VIEW=full 1A=b A-B=c noequals =x; do
+for bad in NONO_PROFILE=x COMPART_SITE_DIR=x 1A=b A-B=c noequals =x; do
   cp "$wst/env" "$d1/policy/env"
   printf '%s\n' "$bad" >> "$d1/policy/env"
   [ -z "$(eargs)" ] || failed "compart accepted '$bad' in env"
@@ -553,7 +552,7 @@ printf '#!/bin/sh\necho %s\n' "'{\"filesystem\":{\"grants\":[]}}'" > "$wst/nbin/
   --nono-profile compart-claude --nono-extra /x/policy/nono-profile.json cmd) | tr '\n' '|' |
   grep -qF -- "|--ro-bind|/x/policy/nono-profile.json|/x/policy/nono-profile.json|" ||
   failed "compartment binds nono-profile.json read-only"
-(cd "$fh/projects/p1/sub" && wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run \
+(cd "$fh/projects/p1/sub" && enter --dry-run --nono-profile plain \
   --nono-extra x.json cmd) > /dev/null 2>&1 && failed "compartment took a relative --nono-extra"
 # compart policy: show, add, remove, and set, each saying what it did.
 pol() { (cd "$fh/projects/p1" && wsenv "$cbin/compart" policy "$@"); }

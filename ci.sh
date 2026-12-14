@@ -156,7 +156,7 @@ mkdir -p "$fh/projects/p1" "$fh/.claude" "$wst/site"
 fhp="$(cd "$fh" && pwd -P)"
 wsenv() {
   env -u CLAUDE_CONFIG_DIR -u COMPART_KEY -u NONO_CAP_FILE -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
-    -u NONO_LOG_FILE -u WAYLAND_DISPLAY HOME="$fh" COMPART_VIEW=full PATH="$SCRIPT_DIR/compart/bin:$PATH" "$@"
+    -u NONO_LOG_FILE -u WAYLAND_DISPLAY HOME="$fh" PATH="$SCRIPT_DIR/compart/bin:$PATH" "$@"
 }
 
 # The site's files are POSIX sh fragments.
