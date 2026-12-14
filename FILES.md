@@ -266,6 +266,7 @@ What each file in this repository does. For what bulkhead is, see
   date.
 - `FILES.md`: this file.
 - `SECURITY.md`: how to report a vulnerability, privately.
+- `TODO.md`: work we mean to do, not yet planned in detail.
 - `goose.md`: what goose's own security checks do, why ours are
   stronger, and how goose fits in a compartment.
 - `archive/`: plans that are done, kept for their reasoning and
