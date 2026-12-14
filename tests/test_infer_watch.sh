@@ -5,8 +5,8 @@
 # runs it under AddressSanitizer and UndefinedBehaviorSanitizer through
 # the stand-ins' fake power events, with a few hooks. Run by ci.sh.
 set -eu
-# shellcheck source=SCRIPTDIR/report.sh
-. "$(dirname "$0")/report.sh"
+# shellcheck source=SCRIPTDIR/../compart/tests/report.sh
+. "$(dirname "$0")/../compart/tests/report.sh"
 report_begin test_infer_watch.sh "$(dirname "$0")/.."
 
 TESTS="$(cd "$(dirname "$0")" && pwd)"

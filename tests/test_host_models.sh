@@ -8,8 +8,8 @@
 # refuses bad ones. Run by ci.sh.
 # shellcheck disable=SC2016 # entries hold literal ${llama-server} etc.
 set -eu
-# shellcheck source=SCRIPTDIR/report.sh
-. "$(dirname "$0")/report.sh"
+# shellcheck source=SCRIPTDIR/../compart/tests/report.sh
+. "$(dirname "$0")/../compart/tests/report.sh"
 report_begin test_host_models.sh "$(dirname "$0")/.."
 
 TESTS="$(cd "$(dirname "$0")" && pwd)"

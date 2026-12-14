@@ -5,7 +5,7 @@
 # bulkhead-copy-claude-history: copy a project's Claude Code history
 # (transcripts, so --resume finds them, and its auto-memory) from the
 # real ~/.claude into the project's compartment (see
-# bulkhead-compartment), which otherwise starts empty. Run it outside
+# compart-enter), which otherwise starts empty. Run it outside
 # any compartment, ideally with no Claude session running there.
 #
 # Usage: bulkhead-copy-claude-history [DIR]
@@ -15,7 +15,7 @@
 # started in DIR's subdirectories have their own (run it there too).
 set -eu
 
-if [ -n "${BULKHEAD_COMPARTMENT:-}" ]; then
+if [ -n "${COMPART_KEY:-}" ]; then
   echo "bulkhead-copy-claude-history: run this outside a compartment." >&2
   exit 2
 fi
@@ -33,8 +33,8 @@ if [ ! -d "$src" ]; then
 fi
 
 # This also refuses a directory no agent may start in.
-comp="$("$(dirname "$0")/bulkhead-workspace" prepare)/state"
-# Same layout as bulkhead-compartment's "private ~/.claude".
+comp="$(compart-workspace prepare)/state"
+# Same layout as compart-enter's "private ~/.claude".
 dst="$comp/$(printf '%s' "${HOME#/}/.claude" | tr '/' '%')/projects/$name"
 
 mkdir -p "$dst"

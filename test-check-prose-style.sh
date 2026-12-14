@@ -12,8 +12,8 @@
 # shellcheck disable=SC1111,SC1112
 
 set -u
-# shellcheck source=tests/report.sh
-. "$(dirname "$0")/tests/report.sh"
+# shellcheck source=compart/tests/report.sh
+. "$(dirname "$0")/compart/tests/report.sh"
 report_begin test-check-prose-style.sh "$(dirname "$0")"
 
 # The hook must set its own locale, so test it under plain C.

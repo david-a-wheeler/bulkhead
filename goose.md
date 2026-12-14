@@ -69,7 +69,7 @@ So:
   its `/usr/bin/goose`, which would replace the CLI. It runs with
   Chromium's sandbox off, which can't start in a compartment; the
   compartment confines the app and the goose it starts alike (see
-  `gui-plan.md`, "goose desktop in a compartment").
+  `compart/history/gui-plan.md`, "goose desktop in a compartment").
 
 ## Other things worth knowing
 

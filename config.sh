@@ -69,6 +69,12 @@ GOOSE_PIN=""
 # goose-desktop), from the same release as the CLI: "yes" or "no" (which
 # removes it). It's about 490 MB installed, since it bundles Electron.
 GOOSE_DESKTOP="yes"
+# compart, which runs each agent in its workspace's compartment, is its
+# own project. bulkhead uses a clone of it in compart/ (which bulkhead's
+# git ignores); vm-setup.sh clones it from here if it's missing, but
+# never updates it: pull in compart/ yourself, after you've reviewed
+# what's new, since vm-setup.sh installs it with sudo.
+COMPART_URL="https://github.com/david-a-wheeler/compart.git"
 
 # Port the local AI engine (llama-swap) listens on, on the Mac's
 # 127.0.0.1. A VM's SSH reverse tunnel forwards the same port on the VM's
@@ -139,7 +145,7 @@ KEYCHAIN_PREFIX="bulkhead-"
 # the same token into a single child process's environment instead, the
 # same ephemeral, human-approved pattern as everything else here.
 #
-# GH_PUBLIC_TOKEN (used by anon-access, not listed here since it's not a
+# GH_PUBLIC_TOKEN (used by compart-site/env.sh, not listed here since it's not a
 # git host secret) is stored under the name "GH_PUBLIC_TOKEN!", not
 # "GH_PUBLIC_TOKEN": a trailing "!" is what marks a Keychain entry as
 # releasable without a human approval dialog (see secrets-server.template.py's
@@ -176,7 +182,7 @@ NFTABLES_ALLOWED_TCP_PORTS="22 80 443"
 # others). One of these, nolabs-ai/claude, is what compart claude runs under.
 # Filesystem access every pack should have beyond what its own profile
 # grants (toolchain dirs, etc.) isn't configured here: edit
-# nono-default-profile.json instead, since every pack below extends
+# compart/profiles/default.json instead, since every pack below extends
 # nono's "default" profile, which is what that file becomes on install.
 NONO_AGENT_PROFILES="nolabs-ai/claude nolabs-ai/goose nolabs-ai/pi"
 

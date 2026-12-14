@@ -1,0 +1,36 @@
+# compart goose-desktop [ARGUMENT...]: goose's desktop app, against the
+# Mac's local AI models, in the compartment's own display (see
+# engine.sh, compart's harnesses/README, and compart's
+# history/gui-plan.md). The app
+# starts its own copy of goose (as "goose serve") with these settings,
+# and shares the compartment's ~/.config/goose with compart goose, so
+# both see the same settings and sessions there. vm-setup.sh installs it
+# unless GOOSE_DESKTOP in config.sh isn't "yes".
+#
+# bulkhead-goose-desktop (nono-goose-desktop-profile.json) adds the
+# app's own state. --no-sandbox: Chromium's sandbox can't start in a
+# compartment (it needs a setuid helper, which nono's NoNewPrivs stops,
+# or a user namespace's uid_map, which nono refuses), and it would only
+# keep a compromised window from getting rights the agent's goose
+# already has; the compartment confines both. --dir: else the app works
+# in your home directory unless stdin is a terminal.
+# --disable-frame-rate-limit: the app shows its window only once
+# Chromium has drawn it hidden, which, with no GPU (a compartment's /dev
+# has none), it never does on Wayland, so no window appears. With this
+# it draws only when something changes, as before.
+# shellcheck shell=sh disable=SC2034 # compart uses profile.
+profile=bulkhead-goose-desktop
+[ "$harness_mode" = run ] || return 0
+# shellcheck source=SCRIPTDIR/../engine.sh
+. "$site/engine.sh"
+engine_need_file "$bulkhead_lib/goose-llama-swap.jq"
+gd_app=/usr/local/lib/goose-desktop/Goose
+[ -x "$gd_app" ] ||
+  die "goose's desktop app isn't installed on this VM; set GOOSE_DESKTOP=yes in config.local.sh, then run ./vm-setup.sh."
+[ -n "${WAYLAND_DISPLAY:-}" ] ||
+  die "goose-desktop needs a display; run it from a terminal on your desktop (or use compart goose)."
+engine_goose desktop
+# The app uses a model we know only if you set GOOSE_MODEL.
+[ -z "$engine_goose_model" ] || engine_note "$engine_goose_model"
+set -- --open-port "$engine_port" -- "$gd_app" --no-sandbox --disable-frame-rate-limit \
+  --dir "$PWD" "$@"

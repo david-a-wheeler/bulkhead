@@ -58,8 +58,8 @@ What each file in this repository does. For what bulkhead is, see
 - `openshell.md`: what OpenShell (a CNCF agent sandbox) can and can't
   do, and its pros and cons compared with nono for bulkhead.
 - `research.md`: summaries of outside research on running local AI
-  securely, lessons we aren't using yet, and a survey of other AI
-  agent sandboxes.
+  securely, and lessons we aren't using yet. Its survey of other AI
+  agent sandboxes is in `compart/other-sandboxes.md`.
 - `infer-check.sh`: run on the Mac to check that the engine really
   serves each model (a few tokens, or one image to look at), showing
   why when one fails.
@@ -99,7 +99,7 @@ What each file in this repository does. For what bulkhead is, see
   after another: `GH_TOKEN` (backs git's HTTPS auth and `gh`, since `gh`
   reads a token straight out of the `GH_TOKEN`/`GITHUB_TOKEN` env vars, no
   `gh auth login` involved) and `GH_PUBLIC_TOKEN` (a "Public Repositories
-  (read-only)" fine-grained PAT `anon-access` uses so `gh` works for a
+  (read-only)" fine-grained PAT `compart-site/env.sh` uses so `gh` works for a
   sandboxed AI agent reading public data, without ever handing it real
   access; see architecture.md's Secrets Server section). Doesn't touch
   `config.sh` or the currently active secrets, so there's no window where
@@ -146,159 +146,57 @@ What each file in this repository does. For what bulkhead is, see
   one per command, and the secret is gone again once you exit; the
   default `--context` shown in the dialog is `COMMAND` itself (or
   `$SHELL`). `secrets-client --get NAME` prints the secret to stdout
-  instead, without running anything; `vm-git-helper` and `anon-access`
+  instead, without running anything; `vm-git-helper` and `compart-site/env.sh`
   build on that.
 - `heroku-session`, `gh-session`: two-line wrapper scripts
   (`exec secrets-client HEROKU_API_KEY/GH_TOKEN "$@"`) - thin, memorable
   names for `secrets-client`'s two current recurring callers. Add another
   one the same way for a new recurring secret; a once-off use can just
   call `secrets-client NAME ...` directly.
-- `anon-access`: strips auth-related env vars (`SSH_AUTH_SOCK`,
-  `BULKHEAD_AUTH_SESSION`, `HEROKU_API_KEY`, GitHub Enterprise
-  tokens) before running a command, or an interactive shell if none
-  given; a blocklist, not an allowlist, by design (see the script's own
-  comment for why). Replaces `GH_TOKEN`/`GITHUB_TOKEN` rather than merely
-  unsetting them, with `GH_PUBLIC_TOKEN` fetched from `secrets-server.py`
-  (stored as `GH_PUBLIC_TOKEN!`; see `host-secrets.sh`'s trailing-`!`
-  no-confirmation naming convention), since `gh` refuses to run at all
-  without some token, even for public data.
-  Part of a move toward small, single-purpose, any-shell-callable files
-  instead of bash-only functions in `vm-bash-aliases-block.sh`; `compart claude`
-  below is the first caller.
-  It first runs `bulkhead-workspace prepare`, then runs the command
-  through `bulkhead-compartment`, passing on any of its options (e.g.,
-  `--forward-port`).
-- `bulkhead-workspace`: finds a directory's workspace and sets up its
-  dossier (see `compartments.md`), before any sandbox starts, so every
-  script agrees on them. The workspace is `~/projects/NAME` or
-  `~/sensitive/NAME`, with its dossier beside it (`NAME.dossier`), or
-  else the directory itself, with its dossier in
-  `~/.local/state/bulkhead/dossiers`, after you confirm on the terminal
-  (or give `prepare --yes`); `compart dossier` prints it. It refuses `~` and anything above it, and
-  anything matching `workspace-forbidden`. The dossier holds what's
-  about the workspace but mustn't be under its agent's control
-  (`logs/`, `policy/`, `git/`, `snapshots/`), mustn't arrive with its contents (`state/`, the
-  harness's private files), or passes between you and the agent
-  (`inbox/`, `outbox/`). `prepare` notices a workspace moved with its
-  dossier, and (for now) moves older layouts in; `orphans` lists
-  dossiers whose workspace is gone (`vm-setup.sh` warns about them).
-  Move a workspace's dossier with it, using `mv`. The dossier's
-  `policy/` says what you let the workspace's agents do beyond the
-  defaults (ports on their own loopback, ports you can reach, VM
-  services they can reach, environment variables, approvals, and a nono
-  profile); `prepare` creates its files, with comments, and `compart`
-  reads them (see compartments.md, "Workspace policy").
-- `bulkhead-compartment`: runs a command in its directory's
-  compartment using bubblewrap, so one project's agent can't leave
-  anything for another's to read or run: each compartment gets a
-  private `/tmp` (its `$TMPDIR`), `~/.claude` (transcripts, history,
-  config), Claude's caches and sockets, and so on, per
-  `compartment-paths`, from its dossier's `state/`. Shared setup (e.g.,
-  `~/.claude/CLAUDE.md`, settings, skills, plugins) is mounted
-  read-only, so change it from outside a compartment. It runs bwrap
-  under pasta (from `passt`), so each run gets its own network
-  namespace: its own loopback, a route out, and DNS through the VM's
-  resolver, but no VM ports except each `--forward-port` (e.g.,
-  `compart pi`'s for the local AI engine, or the dossier's
-  `forward-ports`). Each `--expose-port` (from the dossier's
-  `expose-ports`) has pasta forward that port from the VM's
-  `127.0.0.1` to the agent. `--nono-extra FILE` (the dossier's
-  `nono-profile.json`) adds what FILE grants to the compartment's
-  view. It fails rather than run without a
-  compartment; `BULKHEAD_NO_COMPARTMENT=1` skips it.
-  `tests/compartment-test.sh` (run by hand, outside nono) checks it.
-- `bulkhead-display`: gives a compartment its own display, a nested
-  `weston` window on your desktop titled with the compartment's name,
-  shared by the compartment's sessions. `compart` runs it: it starts
-  the compartment's launcher (`systemd-socket-activate`, which starts
-  `weston` in its own bwrap sandbox when a program first connects), and
-  stops it when the compartment's last session ends. See
-  `compartments.md`, "GUI programs".
-- `bulkhead-display-copy`: copies text you copy in a compartment's
-  `weston` window to your desktop's clipboard (one way), using
-  `xclip` on `weston`'s Xwayland and your desktop's.
-  `bulkhead-display` runs it in its own bwrap sandbox.
-- `bulkhead-git-check`: run by `compart` before and after each
-  session; notices any change to the settings a workspace's git
-  repositories give git (config, includes, hooks, where each
-  repository lives, and where a plain push goes) since you approved
-  them, and shows you a risky one, says what it can do (from
-  `git-config-risks`), and asks you to approve it. Unapproved, a session won't start.
-  `git-config-entries.awk` turns git's config listing into its lines.
-  See `compartments.md`, "Git runs commands from local files".
-- `bulkhead-snapshot`: run by `compart` at each launch; saves the
-  files the workspace's repository tracks in the dossier's
-  `snapshots/`, where no agent can reach them, and lists, diffs, and
-  restores them. `snapshot-feed.py` writes each snapshot with `git
-  fast-import`. See `compartments.md`, "Snapshots", and
-  `snapshot-plan.md`.
-- `git-check-rationale.md`: why `bulkhead-git-check` asks about some
-  changes and records others without a word.
-- `bulkhead-grant-check`: run by `compart` after each session and by
-  `compart check`; warns about each file a nono profile we use lets
-  agents write that `compartment-paths` doesn't cover, so every
-  compartment would share it (e.g., after a pack update adds one).
-  Writable directories need no warning: `bulkhead-compartment` makes
-  each one private unless `compartment-paths` says otherwise.
-- `workspace-forbidden`: the data `bulkhead-workspace` reads:
-  shell patterns for directories no agent may start in (e.g.,
-  `~/projects`, `~/.*`, `*.dossier`, `/tmp/*`). Installed in
-  `/usr/local/libexec/bulkhead/`.
+- `compart/`: a clone of compart (its own project, at `COMPART_URL` in
+  `config.sh`; bulkhead's git ignores it, and `vm-setup.sh` clones it
+  if it's missing), which runs each AI harness (or any command) in
+  its workspace's compartment, under nono, bwrap, and pasta, with each
+  workspace's dossier, and the git checks and snapshots around each
+  session. It's meant for anyone, so it mustn't depend on the rest of
+  bulkhead (`compart/ci.sh` checks); bulkhead adds to it through its
+  site files (`compart-site/`, below). See `compart/README.md`, which
+  lists its files; `compart/compartments.md`, which says what a
+  compartment does and how it's built; and `compart/design.md`, which
+  records its design decisions and why. `vm-setup.sh` runs its
+  `install.sh`. To have its `tests/compartment-test.sh` check our
+  goose-desktop's profile too, run it with
+  `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-desktop`.
+- `compart-site/`: bulkhead's site files for compart, which
+  `vm-setup.sh` installs in `/usr/local/etc/compart` (see
+  `compart/harnesses/README`):
+  - `harnesses/pi`, `harnesses/goose`, and `harnesses/goose-desktop`
+    replace compart's own pi and goose (and add goose's desktop app)
+    with ones that use the Mac's local AI engine, sharing
+    `engine.sh` (below).
+  - `env.sh` gives `gh` a token that can only read public data
+    (`GH_PUBLIC_TOKEN`, fetched from `secrets-server.py`, stored as
+    `GH_PUBLIC_TOKEN!`; see `host-secrets.sh`'s trailing-`!`
+    no-confirmation naming convention), since `gh` refuses to run at
+    all without some token, even for public data. It also removes
+    `BULKHEAD_AUTH_SESSION` and `HEROKU_API_KEY`, which compart doesn't
+    know about.
+  - `engine.sh`: what the engine's harnesses share: reaching the engine
+    through this VM's tunnel (`infer-models`), with its API key in the
+    harness's environment, and goose's `llama_swap` setup.
+  - `git-commit-msg` (in this directory, not `compart-site/`) becomes
+    its `git-hooks/commit-msg`.
 - `bulkhead-copy-claude-history`: copies a project's Claude Code
   history (transcripts and auto-memory) from the real `~/.claude` into
   its compartment, without overwriting, so `--resume` and memory carry
   over. Run it once per project, outside any compartment. Transitional:
   it goes away once your old projects have their history.
-- `compartment-paths`: the data `bulkhead-compartment` reads: which
-  paths are private per compartment, read-only shared, or the
-  compartment's `$TMPDIR` (the directory's `.tmp`). Installed in
-  `/usr/local/libexec/bulkhead/`.
-- `netns-resolv.conf`: `/etc/resolv.conf` inside each compartment's
-  network namespace; pasta forwards its address to the VM's resolver.
-  Installed in `/usr/local/libexec/bulkhead/`.
-- `compart`: runs an AI harness in this workspace's compartment, e.g.,
-  `compart claude` or `compart pi --print 'Say hello'`. Each harness
-  gets a case that adds only what it alone needs (its nono profile,
-  setup, and extra nono options); every one ends in the same `anon-access
-  nono run --profile PROFILE --allow-cwd ...`, so adding a
-  harness means adding one case. For every harness, it
-  adds the workspace's nono options: `--extends bulkhead-loopback`,
-  `--extends bulkhead-broad` outside `~/sensitive`, `--log-file` with the workspace's log (so nono's
-  warnings don't land on the harness's screen; `nono.log` is rotated to
-  `nono.log.1` at launch once it passes 1 MB), the dossier's `inbox/`
-  (read-only) and `outbox/` (read-write), and what the dossier's
-  `policy/` allows (ports, VM services, environment variables, no
-  approvals, and a nono profile; see compartments.md, "Workspace
-  policy"). It runs `bulkhead-git-check` before
-  the session, and all of `compart check`'s checks after it.
-  `compart check` runs a launch's checks (the dossier, port lists, and
-  git settings), and checks that git's safety settings are in your
-  environment and that no dossier is orphaned, but starts nothing.
-  `compart dossier` prints the workspace's dossier. `compart policy`
-  shows the workspace's policy, and changes it (`add`, `remove`, and
-  `set approvals`). `compart sh COMMAND...` runs COMMAND
-  in the workspace's compartment, under the same shared policy (with
-  `bulkhead-sh`), or your `$SHELL` with no COMMAND, e.g., to run code
-  an agent wrote (`compart sh make test`), to see what an agent sees,
-  or to run a tool you don't trust. It exits with COMMAND's status. `noclaude` and `nopi` are
-  the old names, kept as shims that run `compart claude` and
-  `compart pi`.
-- `compart claude` runs `anon-access nono run --profile bulkhead-claude
-  --allow-cwd -- claude "$@"`. Running
-  through `anon-access` gets the sandboxed agent every one of its
-  protections (see above) for free, rather than `compart` maintaining
-  its own separate, easy-to-forget-to-update env var list; it also means
-  `gh` works for public reads inside the sandbox, same as any other
-  `anon-access` caller. `bulkhead-claude` (see `nono-claude-profile.json`)
-  extends `nolabs-ai/claude`, nono's own
-  maintained profile for Claude Code (installed by `vm-setup.sh`),
-  rather than a hand-rolled `--allow` list this repo would have to keep
-  in sync with what Claude Code actually needs at runtime. Every
-  compartment shares one Claude login: `compart claude` creates
-  `~/.local/state/bulkhead/claude-credentials` and sets
-  `CLAUDE_SECURESTORAGE_CONFIG_DIR` to it (in nono's environment, since
-  nono overrides a profile's value). Plain
-  executable file, not a bash function: any shell can run it.
+- `bulkhead-migrate`: moves your state from where older versions of
+  bulkhead kept it to where compart keeps it, and removes what compart
+  replaced. `vm-setup.sh` runs it before installing compart.
+  Transitional: it goes away once every VM has run it.
+- `noclaude` and `nopi`: the old names for `compart claude` and
+  `compart pi`, kept as shims.
 - `infer-models.template.sh`: installed as `infer-models`, which asks
   the Mac's engine (through the tunnel) what models it serves now, and
   prints them in a form any client can use: each model's name, context
@@ -310,45 +208,48 @@ What each file in this repository does. For what bulkhead is, see
 - `extract-chat-template.py`: writes the chat template embedded in a
   GGUF to a `.jinja` file beside it, for a model's `--chat-template`
   (and its `# generated:` line).
-- `compart pi` runs pi like `compart claude` runs Claude Code, against the Mac's
+- `compart pi` (`compart-site/harnesses/pi`) runs pi against the Mac's
   models, adding only the engine's port to the shared network allowlist
-  (from `infer-models --url`). Each time, it turns `infer-models`' answer into pi's
-  `models.json` with `pi-models.jq`, and starts pi with the default
-  model. `compart pi --list-models` lists the models it would serve (the
-  generalists, by their ID in `models.local.yaml`), and
-  `compart pi --model FOO` runs pi against the model named FOO for that
-  session, instead of the default. If the local engine hasn't loaded that
-  model yet (per llama-swap's `/running`), `compart pi` and
+  (from `infer-models --url`). Each time, it turns `infer-models`'
+  answer into pi's `models.json` with `pi-models.jq`, and starts pi
+  with the default model. `compart pi --list-models` lists the models
+  it would serve (the generalists, by their ID in `models.local.yaml`),
+  and `compart pi --model FOO` runs pi against the model named FOO for
+  that session, instead of the default. If the local engine hasn't
+  loaded that model yet (per llama-swap's `/running`), `compart pi` and
   `compart goose` say so before starting, since the first reply then
   waits while the Mac loads it.
-- `compart goose` runs goose (see `goose.md`) like `compart pi` runs pi,
-  against the Mac's models, through goose's own `llama_swap` provider
+- `compart goose` (`compart-site/harnesses/goose`) runs goose (see
+  `goose.md`) the same way, through goose's own `llama_swap` provider
   (llama-swap's OpenAI-compatible API), so goose names the engine as
-  what it is, not as OpenAI.
-  It sets goose up through its environment, gives each compartment's own
-  `~/.config/goose` a `config.yaml` naming the provider (so goose asks
-  only its remaining first-run questions, e.g., about telemetry), and uses the engine's
-  default model unless you set `GOOSE_MODEL`, e.g.,
-  `compart goose run --text 'Say hello'` or plain `compart goose`.
-  `vm-setup.sh` installs goose from its GitHub release, checked against
-  GitHub's SHA-256 and goose's build attestation, after the same
-  cooling period as the engine's releases (`GOOSE_MIN` and `GOOSE_PIN`
-  in `config.sh`).
-- `compart goose-desktop` runs goose's desktop app instead, set up the
-  same way, in the compartment's own display. Its own copy of goose
-  shares the compartment's `~/.config/goose` with `compart goose`, so
-  both see the same settings and sessions there. `vm-setup.sh` installs
-  it in `/usr/local/lib/goose-desktop`, from the same release as the
-  CLI and checked the same way, unless `GOOSE_DESKTOP` in `config.sh`
-  isn't `yes`. It runs with `--no-sandbox`, since Chromium's own sandbox
-  can't start in a compartment (see `gui-plan.md`). You choose the
+  what it is, not as OpenAI. It sets goose up through its environment,
+  gives each compartment's own `~/.config/goose` a `config.yaml` naming
+  the provider (so goose asks only its remaining first-run questions,
+  e.g., about telemetry), and uses the engine's default model unless
+  you set `GOOSE_MODEL`, e.g., `compart goose run --text 'Say hello'`
+  or plain `compart goose`. `vm-setup.sh` installs goose from its
+  GitHub release, checked against GitHub's SHA-256 and goose's build
+  attestation, after the same cooling period as the engine's releases
+  (`GOOSE_MIN` and `GOOSE_PIN` in `config.sh`).
+- `compart goose-desktop` (`compart-site/harnesses/goose-desktop`) runs
+  goose's desktop app instead, set up the same way, in the
+  compartment's own display, under `bulkhead-goose-desktop`
+  (`nono-goose-desktop-profile.json`: `nolabs-ai/goose`, plus the app's
+  own state in `~/.config/Goose`, which compart makes each
+  compartment's own). Its own copy of goose shares the compartment's
+  `~/.config/goose` with `compart goose`, so both see the same settings
+  and sessions there. `vm-setup.sh` installs it in
+  `/usr/local/lib/goose-desktop`, from the same release as the CLI and
+  checked the same way, unless `GOOSE_DESKTOP` in `config.sh` isn't
+  `yes`. It runs with `--no-sandbox`, since Chromium's own sandbox
+  can't start in a compartment (see `compart/history/gui-plan.md`). You choose the
   provider and model in the app; a new compartment starts with
-  `llama_swap` and the engine's default model. Since goose 1.60.1
-  lists a provider's models only after you check its connection in its
-  settings, `compart` writes goose's `llama_swap` provider, with the
-  models llama-swap serves, into `~/.config/goose/custom_providers`
-  (by `goose-llama-swap.jq`) at each launch. Set `GOOSE_MODEL` to fix
-  a model instead.
+  `llama_swap` and the engine's default model. Since goose 1.60.1 lists
+  a provider's models only after you check its connection in its
+  settings, it writes goose's `llama_swap` provider, with the models
+  llama-swap serves, into `~/.config/goose/custom_providers` (by
+  `goose-llama-swap.jq`) at each launch. Set `GOOSE_MODEL` to fix a
+  model instead.
 - `pi-prose-style.js`: a pi extension that checks the text pi writes
   with `check-prose-style`, as Claude Code's hook does, and blocks a
   write or edit that breaks the rules. `vm-setup.sh` installs it in
@@ -366,123 +267,21 @@ What each file in this repository does. For what bulkhead is, see
   Skills clients (e.g., pi) find skills, e.g.,
   `agents/skills/my-gen-image/SKILL.md`, which tells the model how to
   use `my-gen-image`.
-- `nono-default-profile.json`: filesystem access every nono-sandboxed
-  harness should have beyond what its own pack grants: `~/.rbenv`,
-  `~/.gitconfig`, `~/.agents` (e.g., skills), program and header directories nono lacks (e.g.,
-  `/usr/libexec` and `/usr/include`, so gcc works), the dpkg database,
-  small read-only `/etc` files that programs read at startup, the
-  generated spelling dictionaries (so aspell works) and Ghostscript font
-  maps and CMaps under `/var/lib`, the XML and SGML catalogs, and local
-  documentation: the man-page configuration and index cache (so `man`,
-  `apropos`, and `whatis` work in the sandbox) plus `/usr/local/share`
-  and the man, info, and doc directories under `/usr/local`, `/opt`, and
-  `~/.local/share` for software installed outside the system package
-  manager. It also grants programs and libraries that public package
-  managers installed, so you can run them in the sandbox: pipx's virtual
-  environments (`~/.local/share/pipx`, or `~/.local/pipx` in older
-  pipx; the programs are linked from `~/.local/bin`), gems from
-  `gem install --user-install` (`~/.local/share/gem/ruby` and the older
-  `~/.gem/ruby`) and from `sudo gem install` for the system Ruby
-  (`/var/lib/gems`), and nono's own `go_runtime` group (`~/go` and
-  `/usr/local/go`). We grant only the gem directories, not their
-  parents, because RubyGems keeps your API key beside them (e.g.,
-  `~/.local/share/gem/credentials`). For the same reason we don't grant
-  `~/.bundle` or `~/.gemrc`, which can hold private gem servers'
-  credentials. The packs' runtime groups also grant all of `~/.cargo`,
-  where `cargo login` stores your crates.io token
-  (`~/.cargo/credentials.toml`). On Linux nono can't deny a file inside a
-  granted directory, so don't run `cargo login` on a VM; publish from
-  somewhere else, or pass the token for one command in
-  `CARGO_REGISTRY_TOKEN`. Some entries are absent on
-  Ubuntu (e.g. `/etc/man_db.conf`, `/usr/man`, `/opt/man`) but cover other
-  distributions, because nono silently skips nonexistent paths. The catch:
-  a grant applies only if the path exists when the sandbox starts, so a
-  directory you create afterward stays denied until you restart the
-  sandbox (see `architecture.md`). All of it is read-only, plus a
-  connect-only grant for speech-dispatcher's socket, so agents can use
-  `spd-say` (but not `spd-say -w`, which needs `/dev/shm`).
-  Installed by `vm-setup.sh` to
-  `~/.config/nono/profiles/default.json`, nono's own reserved "default"
-  profile name; `nolabs-ai/claude` and every other pack below already
-  declares `"extends": "default"`, so this one file covers all of them,
-  not just `compart claude`. Same `install_unless_locally_newer` treatment as
-  `agents-AGENTS.md` below: an edit made straight to the installed copy
-  isn't silently overwritten.
-  It also holds the network policy every harness shares: nono's own
-  `developer` network profile, plus our additions (one line per host).
-  That turns on nono's proxy: the agent can reach only allowed hosts,
-  can't make DNS queries, and on hosts that accept writes (including
-  model providers, Hugging Face, and Wikipedia) can make only GETs,
-  HEADs, and a few read-only POSTs (e.g., git fetch and GitHub GraphQL).
-  See `agent-network-plan.md` for the reasons and
-  the accepted risks, and `tests/agent-network-test.sh` (run by hand)
-  to check it. It also refuses known exfiltration sinks (request
-  catchers, tunnels, and paste sites). This narrow list is all that
-  applies under `~/sensitive`; elsewhere `anon-access` adds
-  `bulkhead-broad` (below). For one more host for one run under
-  `~/sensitive`, set `NONO_ALLOW_DOMAIN` (one host), e.g.,
-  `NONO_ALLOW_DOMAIN=docs.example.org compart claude`.
-- `nono-broad-profile.json`: the `bulkhead-broad` profile, GET and HEAD
-  to every host under every TLD (one `*.<tld>` entry each), which
-  `anon-access` adds to every `nono run` outside `~/sensitive`, since
-  most work isn't sensitive. Generated by `update-broad-profile.sh`
-  from IANA's TLD list; installed by `vm-setup.sh`.
-- `nono-loopback-profile.json`: the `bulkhead-loopback` profile, which
-  `compart` adds to every launch: listening on port 0 and every port in
-  Linux's ephemeral range (32768 to 60999), so programs that let the
-  kernel pick a port work in a compartment, whose loopback is its own.
-  `compart` refuses to start if a port it forwards to the VM is in that
-  range. See `compartments.md`'s "Ports". Installed by `vm-setup.sh`.
-- `update-broad-profile.sh`: regenerates `nono-broad-profile.json`. Run
-  it by hand now and then.
-- `nono-sh-profile.json`: the `bulkhead-sh` profile `compart sh` uses:
-  nono's own `linux-host-compat`, plus the groups the harness packs add
-  for the tools agents run (language runtimes, git's config), with a
-  writable workspace, and bash's startup files (e.g., `~/.bashrc`)
-  readable but not writable. So never put secrets in them.
-- `nono-goose-desktop-profile.json`: the `bulkhead-goose-desktop`
-  profile `compart goose-desktop` uses: `nolabs-ai/goose`, plus the
-  app's own state (`~/.config/Goose`), which `compartment-paths` makes
-  each compartment's own.
 - `claude-unsandboxed`: the last-resort failsafe, for when nono itself
   won't run: Claude Code with no sandbox, and its own real login in
-  `~/.local/state/bulkhead/claude-unsandboxed`, which no sandbox can
-  read. See `compartments.md`, "Escape hatches".
-- `nono-claude-profile.json`: the `bulkhead-claude` profile `compart claude`
-  uses: `nolabs-ai/claude` plus only Claude Code's own hosts (its API
-  and login), since other harnesses don't need them. It also undoes
-  the pack's shared `TMPDIR` (`~/.claude/tmp/claude-$UID`), so Claude's
-  temp files go in `anon-access`'s per-directory one (which also
-  keeps `nono why --self` working). It sets `DISABLE_TELEMETRY` and
-  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, since the network policy
-  refuses that traffic anyway and each refusal fills nono's log. Its
-  `oauth_capture` keeps your real Claude tokens in nono's own state
-  and gives Claude only phantoms (see `compartments.md`, "Claude's
-  login"). Installed by `vm-setup.sh` beside `default.json`.
+  `~/.local/state/bulkhead/claude-unsandboxed`, which no nono profile
+  grants (`ci.sh` checks), so no sandbox can read it.
 - `README.md`: what bulkhead is and why: its two layers, threat model,
   goals, and non-goals.
 - `INSTALL.md`: how to set up the Mac and its VMs, and keep them up to
   date.
 - `FILES.md`: this file.
-- `agent-network-plan.md`: the shared network policy's design, test
-  results, and rollout steps.
+- `SECURITY.md`: how to report a vulnerability, privately.
 - `goose.md`: what goose's own security checks do, why ours are
   stronger, and how goose fits in a compartment.
-- `gui-plan.md`: why GUIs (e.g., a browser) don't work in a
-  compartment yet, what a display would expose, and the options, with
-  a first experiment (VNC) to try.
-- `snapshot-plan.md`: the design of `bulkhead-snapshot` (what it
-  saves, when, how, and how long), and what it doesn't cover.
-- `threat-model.md`: a draft rethinking of compartments' threat model:
-  realistic security requirements (hard, soft, and deliberately not
-  required) and many ways to meet each.
-- `compartments.md`: what each agent's compartment can and can't do,
-  each workspace's dossier (its layout, ports, inbox, and outbox) and
-  where an agent may not start, and how `anon-access`, pasta, bwrap,
-  and nono build it.
 - `archive/`: plans that are done, kept for their reasoning and
-  lessons (e.g., `workspace-dossier-plan.md`, and
-  `vm-memory-reclaim.md` on why VMs can't give a Mac RAM back).
+  lessons (e.g., `vm-memory-reclaim.md` on why VMs can't give a Mac RAM
+  back). compart's design notes are in `compart/history/`.
 - `nftables.template.conf`: VM egress firewall ruleset.
 - `vm-bash-aliases-block.sh`: the managed block installed into each VM's
   `~/.bash_aliases`: editor and `BULKHEAD_AUTH_SESSION` (none inside a
@@ -492,17 +291,12 @@ What each file in this repository does. For what bulkhead is, see
   `~/.bash_aliases` by default; supporting another shell would mean a
   separate file in that shell's own syntax, not just installing this one
   elsewhere.
-- `make-git-safety-env` and `vm-profile-block.sh`: settings that stop a
-  repository's own `.git/config` from changing which commands your git
-  runs (e.g., `core.fsmonitor`, or a credential helper that would get
-  your token). `vm-setup.sh` installs the first one's output as
-  `~/.config/environment.d/50-bulkhead-git-safety.conf` and the second
-  into `~/.profile`, which reads that file. See `compartments.md`, "Git
-  runs commands from local files".
-- `git-commit-msg` and `git-hook-passthrough`: your global git hooks.
-  The first checks commit messages with `check-prose-style`; the second
-  runs a repository's own hook only once you've approved it in
-  `~/.config/bulkhead/approved-git-hooks`.
+- `vm-profile-block.sh`: installed into `~/.profile`, so it reads
+  compart's git safety settings (see `compart/compartments.md`, "Git
+  runs commands from local files") for logins outside the desktop
+  session (e.g., ssh).
+- `git-commit-msg`: a commit-msg hook that checks commit messages with
+  `check-prose-style`, in every repository (as compart's site hook).
 - `agents-AGENTS.md`: the global instructions every harness shares,
   installed to each VM's `~/.agents/AGENTS.md` (agents run in the VMs,
   not on the host, so `host-setup.sh` doesn't install it). If you've
@@ -523,11 +317,12 @@ What each file in this repository does. For what bulkhead is, see
   `vm-setup.sh` (merged in via `jq`, so any other hand-edited settings
   survive; re-running never appends a duplicate entry).
 - `ci.sh`: every check this repo has (shellcheck, syntax checks, the
-  logic tests in `tests/`, and the Python unit tests), in one script;
+  logic tests in `tests/`, the Python unit tests, and
+  `compart/ci.sh`), in one script;
   the GitHub CI run (on Ubuntu) and a local run always do the same
   thing. You can run it on any Linux machine with shellcheck, jq, node,
   and Python with PyYAML to verify a change. Every test script ends the
-  same way (`tests/report.sh`): a full pass says `PASSED:`, and a
+  same way (`compart/tests/report.sh`): a full pass says `PASSED:`, and a
   failure, or a stop partway through, ends with a `FAILED:` banner.
   Their scratch files go in this workspace's dossier (`scratch/`), out
   of agents' reach, removed after a pass and kept after a failure.

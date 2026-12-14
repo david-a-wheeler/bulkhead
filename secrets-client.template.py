@@ -68,7 +68,7 @@ def refuse_in_sandbox() -> None:
   there gets a session (see vm-bash-aliases-block.sh), so the server
   would refuse anyway, with a less helpful reason.
   """
-  compartment = os.environ.get("BULKHEAD_COMPARTMENT", "")
+  compartment = os.environ.get("COMPART_KEY", "")
   if compartment:
     where = f"compartment {compartment}"
   elif os.environ.get("NONO_CAP_FILE"):

@@ -26,7 +26,7 @@ apt_get() {
   sudo apt-get -o DPkg::Lock::Timeout=900 "$@"
 }
 
-# Local tempdir, not /tmp: same reasoning as anon-access's TMPDIR (/tmp is
+# Local tempdir, not /tmp: same reasoning as compart's session TMPDIR (/tmp is
 # shared across every user/process on the VM). Only defaults TMPDIR if the
 # caller hasn't already set one; an already-set TMPDIR (e.g. from a caller
 # that scopes its own) is used as-is, never overridden. Exported, not just
@@ -85,7 +85,7 @@ echo "== Installing base packages =="
 # project's own setup, not here. "apt-get install -y" is naturally
 # idempotent (a no-op once everything's already at the latest version), so
 # this one line covers first install and every later re-run. weston
-# is each compartment's display (see bulkhead-display),
+# is each compartment's display (see compart-display),
 # wayland-utils' wayland-info tells it your monitor's size, and xwayland
 # and xclip copy what you copy there to your desktop's clipboard.
 # pandoc and poppler-utils (pdftotext) turn downloaded pages and PDFs
@@ -183,41 +183,16 @@ echo "== Installing/updating nono =="
 "$SCRIPT_DIR/install-nono-deb.sh" ||
   echo "WARNING: couldn't install or update nono (see above)." >&2
 
-echo "== Installing nono's default profile (nono-default-profile.json) =="
-# "default" is nono's own reserved profile name: nolabs-ai/claude (and
-# every other pack pulled below) declares "extends": "default" in its own
-# profile.json, and a user profile of that name takes precedence over
-# nono's built-in one. So this is the one place to grant filesystem access
-# every harness needs (e.g., $HOME/.gitconfig and the global git hooks it
-# names), and the network allowlist every harness shares (see
-# agent-network-plan.md), instead of per-harness flags.
-# install_unless_locally_newer, not a plain cp: same reasoning as
-# agents-AGENTS.md below, an edit made directly to the installed copy
-# (e.g. via nono's own profile tooling) shouldn't be silently clobbered.
-# nono-claude-profile.json (bulkhead-claude) adds only Claude Code's own
-# hosts; it's a profile rather than compart claude flags because nono ignores
-# NONO_ALLOW_DOMAIN when the command line has --allow-domain.
+echo "== Installing bulkhead's nono profile (nono-goose-desktop-profile.json) =="
+# compart's install.sh (below) installs compart's own profiles, including
+# nono's "default", which every nono pack extends. This one is
+# bulkhead's, for compart goose-desktop (see
+# compart-site/harnesses/goose-desktop). install_unless_locally_newer,
+# not a plain cp: an edit made directly to the installed copy (e.g., via
+# nono's own profile tooling) shouldn't be silently clobbered.
 mkdir -p "$HOME/.config/nono/profiles"
-install_unless_locally_newer "$SCRIPT_DIR/nono-default-profile.json" \
-  "$HOME/.config/nono/profiles/default.json"
-install_unless_locally_newer "$SCRIPT_DIR/nono-claude-profile.json" \
-  "$HOME/.config/nono/profiles/bulkhead-claude.json"
-# bulkhead-sh (nono-sh-profile.json) is for compart sh.
-install_unless_locally_newer "$SCRIPT_DIR/nono-sh-profile.json" \
-  "$HOME/.config/nono/profiles/bulkhead-sh.json"
-# bulkhead-goose-desktop (nono-goose-desktop-profile.json) is for
-# compart goose-desktop.
 install_unless_locally_newer "$SCRIPT_DIR/nono-goose-desktop-profile.json" \
   "$HOME/.config/nono/profiles/bulkhead-goose-desktop.json"
-# bulkhead-broad (nono-broad-profile.json) allows GET and HEAD to the
-# whole web; compart adds it to every launch outside ~/sensitive.
-install_unless_locally_newer "$SCRIPT_DIR/nono-broad-profile.json" \
-  "$HOME/.config/nono/profiles/bulkhead-broad.json"
-# bulkhead-loopback (nono-loopback-profile.json) lets programs bind
-# random ports on the compartment's own loopback; compart adds it to
-# every launch.
-install_unless_locally_newer "$SCRIPT_DIR/nono-loopback-profile.json" \
-  "$HOME/.config/nono/profiles/bulkhead-loopback.json"
 
 echo "== Installing nono agent profiles (config.sh's NONO_AGENT_PROFILES) =="
 # One pack per supported harness (compart claude's --profile nolabs-ai/claude
@@ -255,7 +230,7 @@ fi
 
 echo "== Speech: Piper as speech-dispatcher's default voice =="
 # A local neural voice for spd-say and everything else that uses
-# speech-dispatcher, including agents under nono (nono-default-profile.json
+# speech-dispatcher, including agents under nono (compart/profiles/default.json
 # grants its socket). Both run as you, without sudo; see each script.
 "$SCRIPT_DIR/vm-piper-install.sh"
 "$SCRIPT_DIR/vm-speech-setup.sh"
@@ -289,112 +264,71 @@ echo "== Installing secrets-client (generic secrets-server CLI, used by heroku-s
 # callers shouldn't need to know or care this happens to be Python.
 install_rendered secrets-client.template.py /usr/local/bin/secrets-client 755 SECRETS_SERVER_PORT
 
-echo "== Installing heroku-session, gh-session, and anon-access (secrets-client wrappers) =="
+echo "== Installing heroku-session and gh-session (secrets-client wrappers) =="
 # Plain files, no templating needed: install directly rather than via
 # render_template. Any shell can run these (they're just executables on
 # $PATH).
-sudo install -m 755 "$SCRIPT_DIR/heroku-session" "$SCRIPT_DIR/gh-session" "$SCRIPT_DIR/anon-access" /usr/local/bin/
-# anon-access checks each workspace and sets up its dossier
-# (bulkhead-workspace, which reads workspace-forbidden), then runs
-# everything through bulkhead-compartment (bubblewrap, in a network
-# namespace from pasta), which reads compartment-paths and
-# netns-resolv.conf. compart also runs bulkhead-git-check (which reads
-# git-config-entries.awk and git-config-risks), bulkhead-snapshot
-# (which runs snapshot-feed.py), and bulkhead-grant-check (which reads
-# compartment-paths). compart runs bulkhead-display too, for each
-# compartment's own display, and it runs bulkhead-display-copy. See
-# compartments.md.
-# bulkhead-copy-claude-history is transitional.
-sudo install -m 755 "$SCRIPT_DIR/bulkhead-compartment" \
-  "$SCRIPT_DIR/bulkhead-workspace" "$SCRIPT_DIR/bulkhead-git-check" \
-  "$SCRIPT_DIR/bulkhead-snapshot" "$SCRIPT_DIR/bulkhead-grant-check" \
-  "$SCRIPT_DIR/bulkhead-copy-claude-history" "$SCRIPT_DIR/bulkhead-display" \
-  "$SCRIPT_DIR/bulkhead-display-copy" /usr/local/bin/
-# The helpers bulkhead-workspace replaced.
-for f in bulkhead-compartment-info bulkhead-workspace-prepare \
-  bulkhead-workspace-nono-args bulkhead-workspace-ports; do
-  [ ! -e "/usr/local/bin/$f" ] || sudo rm -f "/usr/local/bin/$f"
-done
-sudo install -d -m 755 /usr/local/libexec/bulkhead
-sudo install -m 644 "$SCRIPT_DIR/compartment-paths" "$SCRIPT_DIR/workspace-forbidden" \
-  "$SCRIPT_DIR/netns-resolv.conf" "$SCRIPT_DIR/git-config-entries.awk" \
-  "$SCRIPT_DIR/git-config-risks" "$SCRIPT_DIR/snapshot-feed.py" /usr/local/libexec/bulkhead/
-sudo install -m 755 "$SCRIPT_DIR/new-session-keyring" /usr/local/libexec/bulkhead/
-orphans="$(/usr/local/bin/bulkhead-workspace orphans)"
-if [ -n "$orphans" ]; then
-  cat >&2 <<EOF
-WARNING: these dossiers' workspaces are gone:
-$orphans
-  Each holds a workspace's logs and harness state (e.g., Claude's
-  transcripts and memory). If you moved the workspace, move its dossier
-  with mv (see compartments.md, "Moving a workspace"); if you deleted
-  it, delete the dossier.
-EOF
-fi
-
-echo "== Installing compart (runs AI harnesses in compartments) =="
-# Plain files, no templating needed: the sandbox policy every harness
-# shares (files and network) comes from nono-default-profile.json
-# (installed above). compart runs anon-access, but install order
-# doesn't matter: nothing runs it until this script has finished.
+sudo install -m 755 "$SCRIPT_DIR/heroku-session" "$SCRIPT_DIR/gh-session" /usr/local/bin/
 # noclaude and nopi are the old names for "compart claude" and
 # "compart pi", kept as shims. claude-unsandboxed is the last-resort
-# failsafe for when nono itself won't run.
-sudo install -m 755 "$SCRIPT_DIR/compart" "$SCRIPT_DIR/noclaude" \
-  "$SCRIPT_DIR/nopi" "$SCRIPT_DIR/claude-unsandboxed" /usr/local/bin/
+# failsafe for when nono itself won't run. bulkhead-copy-claude-history
+# is transitional.
+sudo install -m 755 "$SCRIPT_DIR/noclaude" "$SCRIPT_DIR/nopi" "$SCRIPT_DIR/claude-unsandboxed" \
+  "$SCRIPT_DIR/bulkhead-copy-claude-history" /usr/local/bin/
 
 echo "== Configuring git niceties =="
 configure_git_niceties
 
-echo "== Installing commit-msg git hook (check-prose-style --text) =="
-# Checks every commit message in every repository, whoever writes it (a
-# human, Claude Code, goose, pi, ...), so it's installed even without
-# Claude Code. Root-owned under /usr/local, like the other tools here,
-# so a sandboxed agent can't edit it (though "git commit --no-verify"
-# still skips it: it's a style check, not a security control). A global
-# core.hooksPath disables every repository's own .git/hooks, so each
-# other client-side hook name links to git-hook-passthrough, which runs
-# the repository's hook of that name if it has one and you've approved
-# it (in ~/.config/bulkhead/approved-git-hooks); commit-msg runs the
-# passthrough after its check. reference-transaction is left out, since a hook
-# there would run on every ref update. A repository can't set its own
-# core.hooksPath (e.g., husky does) once make-git-safety-env's settings
-# (below) are in your environment.
-sudo install -m 755 "$SCRIPT_DIR/check-prose-style.sh" /usr/local/bin/check-prose-style
-git_hooks_dir=/usr/local/libexec/bulkhead/git-hooks
-current_hooks_path="$(git config --global --get core.hooksPath || true)"
-if [ -n "$current_hooks_path" ] && [ "$current_hooks_path" != "$git_hooks_dir" ]; then
-  echo "WARNING: git's global core.hooksPath is already $current_hooks_path;" >&2
-  echo "  leaving it alone, so commit messages won't be checked." >&2
-else
-  sudo mkdir -p "$git_hooks_dir"
-  sudo install -m 755 "$SCRIPT_DIR/git-commit-msg" "$git_hooks_dir/commit-msg"
-  sudo install -m 755 "$SCRIPT_DIR/git-hook-passthrough" "$git_hooks_dir/passthrough"
-  for hook in applypatch-msg pre-applypatch post-applypatch pre-commit \
-      pre-merge-commit prepare-commit-msg post-commit pre-rebase \
-      post-checkout post-merge pre-push post-rewrite pre-auto-gc \
-      sendemail-validate; do
-    sudo ln -sfn passthrough "$git_hooks_dir/$hook"
-  done
-  git_config_set core.hooksPath "$git_hooks_dir"
+echo "== Installing compart (runs AI harnesses in compartments; see compart/README.md) =="
+# TRANSITIONAL: remove (with bulkhead-migrate) once every VM has run
+# this. Before compart was its own directory, bulkhead installed its
+# parts itself, under other names; this removes them, and moves your
+# state to compart's names.
+"$SCRIPT_DIR/bulkhead-migrate"
+# compart is its own project, cloned into compart/ (see COMPART_URL in
+# config.sh).
+[ -d "$SCRIPT_DIR/compart/.git" ] || git clone "$COMPART_URL" "$SCRIPT_DIR/compart"
+for f in anon-access compart bulkhead-compartment bulkhead-workspace bulkhead-git-check \
+  bulkhead-snapshot bulkhead-grant-check bulkhead-display bulkhead-display-copy \
+  bulkhead-compartment-info bulkhead-workspace-prepare bulkhead-workspace-nono-args \
+  bulkhead-workspace-ports; do
+  if [ -f "/usr/local/bin/$f" ] && [ ! -L "/usr/local/bin/$f" ]; then
+    sudo rm -f "/usr/local/bin/$f"
+  fi
+done
+for f in compartment-paths workspace-forbidden netns-resolv.conf git-config-entries.awk \
+  git-config-risks snapshot-feed.py new-session-keyring git-hooks; do
+  [ ! -e "/usr/local/libexec/bulkhead/$f" ] || sudo rm -rf "/usr/local/libexec/bulkhead/$f"
+done
+if [ "$(git config --global --get core.hooksPath || :)" = /usr/local/libexec/bulkhead/git-hooks ]; then
+  git config --global --unset core.hooksPath
 fi
-
-echo "== Pinning git settings that run commands (environment.d, ~/.profile) =="
-# An agent can write its workspace's .git, so a repository's own config
-# could make git run a command the next time you run git there. These
-# settings override a repository's config for the keys they cover (see
-# make-git-safety-env and compartments.md). They take effect at your
-# next login; until then, run: set -a; . FILE; set +a
-git_safety_dir="${XDG_CONFIG_HOME:-$HOME/.config}/environment.d"
-git_safety_env="$git_safety_dir/50-bulkhead-git-safety.conf"
-mkdir -p "$git_safety_dir"
-"$SCRIPT_DIR/make-git-safety-env" > "$TMPDIR/git-safety.conf"
-if ! cmp -s "$TMPDIR/git-safety.conf" "$git_safety_env"; then
-  cp "$TMPDIR/git-safety.conf" "$git_safety_env"
-  echo "  Updated $git_safety_env; log in again to use it everywhere."
-fi
-rm -f "$TMPDIR/git-safety.conf"
+# After configure_git_niceties and the credential helpers above, since
+# compart's git safety settings pin their values as they are now.
+"$SCRIPT_DIR/compart/install.sh"
+# ~/.profile reads compart's git safety settings too, so login shells
+# that aren't part of the desktop session (e.g., over ssh) get them.
 install_managed_block "$SCRIPT_DIR/vm-profile-block.sh" "$HOME/.profile"
+# bulkhead's site files for compart (see compart/harnesses/README):
+# harnesses for the Mac's local AI engine (replacing compart's own pi
+# and goose, and adding goose-desktop), env.sh (gh's public token, and
+# our own secrets removed), and git-commit-msg, a commit-msg hook that
+# checks every commit message in every repository (with
+# check-prose-style --text), whoever writes it, so it's installed even
+# without Claude Code. Root-owned, like compart, so no agent can change
+# them ("git commit --no-verify" still skips the hook: it's a style
+# check, not a security control).
+sudo install -m 755 "$SCRIPT_DIR/check-prose-style.sh" /usr/local/bin/check-prose-style
+site_new=/usr/local/etc/compart.new
+sudo rm -rf "$site_new"
+sudo install -d -m 755 "$site_new" "$site_new/harnesses" "$site_new/git-hooks"
+sudo install -m 644 "$SCRIPT_DIR/compart-site/env.sh" "$SCRIPT_DIR/compart-site/engine.sh" "$site_new/"
+sudo install -m 644 "$SCRIPT_DIR"/compart-site/harnesses/* "$site_new/harnesses/"
+sudo install -m 755 "$SCRIPT_DIR/git-commit-msg" "$site_new/git-hooks/commit-msg"
+sudo rm -rf /usr/local/etc/compart.old
+[ ! -e /usr/local/etc/compart ] || sudo mv /usr/local/etc/compart /usr/local/etc/compart.old
+sudo mv "$site_new" /usr/local/etc/compart
+sudo rm -rf /usr/local/etc/compart.old
 
 echo "== Installing global agent instructions (~/.agents/AGENTS.md) =="
 # One set of instructions for every harness, so they can't drift apart.
@@ -660,7 +594,7 @@ fi
 # checked the same way. Its .deb links /usr/bin/goose to the app and
 # has a setuid-root chrome-sandbox, so we don't install the package:
 # we unpack just the app, without that helper (no nono session could
-# use it anyway; see gui-plan.md), into its own directory. So the CLI
+# use it anyway; see compart/history/gui-plan.md), into its own directory. So the CLI
 # above stays as it is. The app runs its bundled copy of the CLI, the
 # same file as the one above, which tells us its version.
 desktop_dir=/usr/local/lib/goose-desktop

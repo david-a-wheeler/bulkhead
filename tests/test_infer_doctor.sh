@@ -4,8 +4,8 @@
 # infer-doctor-requests.awk on llama-server log lines (real ones, from
 # llama.cpp b11669). infer-doctor.sh itself needs macOS. Run by ci.sh.
 set -u
-# shellcheck source=SCRIPTDIR/report.sh
-. "$(dirname "$0")/report.sh"
+# shellcheck source=SCRIPTDIR/../compart/tests/report.sh
+. "$(dirname "$0")/../compart/tests/report.sh"
 report_begin test_infer_doctor.sh "$(dirname "$0")/.."
 trap 'report_on_exit; report_clean' EXIT
 
