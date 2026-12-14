@@ -16,6 +16,14 @@ if [ -n "${NONO_CAP_FILE:-}" ]; then
 fi
 repo=$(cd "$(dirname "$0")/.." && pwd -P)
 profiles="compart-sh compart-claude nolabs-ai/pi nolabs-ai/goose ${COMPART_TEST_EXTRA_PROFILES:-}"
+# Every profile it tests must be installed, or a check far in fails
+# with a message that doesn't say why.
+for prof in $profiles; do
+  nono profile show "$prof" --format manifest > /dev/null 2>&1 || {
+    echo "compartment-test.sh: nono has no profile $prof; run compart's install.sh (for compart-*) or nono pull $prof (for a pack) first." >&2
+    exit 2
+  }
+done
 a="$HOME/projects/,compartment-test-a"
 b="$HOME/projects/,compartment-test-b"
 marker=",compartment-test-$$"
