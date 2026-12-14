@@ -79,7 +79,7 @@ So:
   instructions, unlike pi.
 - At startup goose fetches a model catalog from `models.dev` (a GET,
   which tells that site you're running goose). It has a bundled copy,
-  so it works without it, e.g., under `~/sensitive`.
+  so it works without it, e.g., in a workspace whose network is narrow.
 - goose's tools inherit its environment, so a command the agent runs
   can read the engine's API key. That's the same as with pi; the key
   only reaches the engine, through a tunnel you control.

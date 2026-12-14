@@ -57,22 +57,23 @@ flowchart LR
 
 ### Layer 2: compartments within each VM
 
-Each project in a VM (`~/projects/NAME` or `~/sensitive/NAME`) is a
-*compartment*, so an agent that's out of control in one can't read,
-change, or reach what belongs to another, or to the VM itself. The two
-places differ only in network policy, and you choose by where you put
-the project:
+Each directory you start an agent in (its *workspace*, e.g., a project
+in `~/projects`) is a *compartment*, so an agent that's out of control
+in one can't read, change, or reach what belongs to another, or to the
+VM itself. Each workspace's policy sets how far its agents reach on the
+web:
 
-- **`~/projects/NAME`** is for most work. Its agents may read (GET and
-  HEAD) the whole web, which is what makes them useful, but a URL can
-  carry data out.
-- **`~/sensitive/NAME`** is for work whose data matters more than the
-  agents' reach. Its agents may reach only a short allowlist of sites
-  (e.g., package registries, GitHub, and documentation), which makes
-  sending data out harder.
+- **Broad**, for most work: its agents may read (GET and HEAD) the
+  whole web, which is what makes them useful, but a URL can carry data
+  out.
+- **Narrow**, for work whose data matters more than the agents' reach:
+  its agents may reach only a short allowlist of sites (e.g., package
+  registries, GitHub, and documentation), which makes sending data out
+  harder.
 
-Under both, an agent may write (e.g., POST) only where the policy
-lists it, such as its model's API.
+A new workspace starts broad, or narrow under `~/sensitive`; you change
+it with `compart policy set network`. Either way, an agent may write
+(e.g., POST) only where the policy lists it, such as its model's API.
 
 You start an agent with `compart`, e.g., `compart claude`, `compart pi`, or
 `compart goose` (or its desktop app, `compart goose-desktop`), and run code an agent wrote with `compart sh` (e.g.,
@@ -88,9 +89,10 @@ You start an agent with `compart`, e.g., `compart claude`, `compart pi`, or
    own kernel keyring.
 4. **nono** sandboxes the agent: file rules (Land&#108;ock), a filtering
    proxy that allows only listed sites and, per site, only listed HTTP
-   methods (GET and HEAD to the whole web, except under `~/sensitive`,
-   where only a short allowlist applies), "phantom" credentials so the
-   agent never sees your real Claude login, and Unix socket mediation.
+   methods (GET and HEAD to the whole web, unless the workspace's
+   network is narrow, when only a short allowlist applies), "phantom"
+   credentials so the agent never sees your real Claude login, and Unix
+   socket mediation.
 
 Each compartment's state, policy, and logs live in its *dossier*,
 outside the workspace (`compart dossier` prints where). An agent
@@ -165,10 +167,10 @@ use the secure VM for work that needs a stronger boundary.
 These are out of scope, or accepted risks:
 
 - **A compromised Mac.**
-- **Sending data out over allowed traffic.** Outside `~/sensitive`,
-  an agent can GET any URL, so it could put data in one. That's a
-  deliberate trade for usefulness; put sensitive work under
-  `~/sensitive`. Agents using a remote model also send their context
+- **Sending data out over allowed traffic.** With a broad network, an
+  agent can GET any URL, so it could put data in one. That's a
+  deliberate trade for usefulness; make the network narrow for
+  sensitive work (e.g., by putting it under `~/sensitive`). Agents using a remote model also send their context
   to that model's provider.
 - **Code you run yourself, outside a compartment,** from an agent's
   workspace (e.g., a `Makefile` it wrote). Use `compart sh`, or review
