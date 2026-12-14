@@ -1,0 +1,64 @@
+#!/bin/sh
+# compart-grant-check: warn about each file a nono profile lets an
+# agent write that every compartment would share, so one compartment's
+# agent could leave something there for another's to read (or run).
+# nono's packs grant such paths (e.g., nolabs-ai/claude grants
+# ~/.claude.json), and a profile that extends a pack can't take a grant
+# back. compart-enter makes each writable directory a
+# compartment's own copy unless compartment-paths says otherwise, but
+# it can't do that for a file, so compartment-paths must cover each:
+# ro (read-only), inside a private directory, or shared (shared on
+# purpose). A pack update can add one, so compart checks this after
+# every session, and compart check does too. Run it outside every
+# sandbox.
+#
+# Usage: compart-grant-check PROFILE...
+# It skips a profile nono doesn't have (it can't be used, so it grants
+# nothing), and everything if nono isn't installed. It ignores /dev,
+# /proc, and the current directory (the workspace, as nono grants it).
+# It exits 1 if it warned, else 0.
+set -eu
+
+paths_file="${COMPART_LIB_DIR:-$(dirname "$(dirname "$(readlink -f "$0")")")/lib}/compartment-paths"
+command -v nono > /dev/null || exit 0
+here="$(pwd -P)"
+
+# Every path compartment-paths names, expanded as compart-enter
+# expands it.
+covered="$(while read -r kind path; do
+  case "$kind" in '' | '#'*) continue ;; esac
+  # These patterns are the data file's literal text, not expansions.
+  # shellcheck disable=SC2088,SC2016
+  case "$path" in
+    '~/'*) path="$HOME/${path#'~/'}" ;;
+    '$XDG_RUNTIME_DIR/'*)
+      [ -n "${XDG_RUNTIME_DIR:-}" ] || continue
+      path="$XDG_RUNTIME_DIR/${path#'$XDG_RUNTIME_DIR/'}"
+      ;;
+  esac
+  echo "$path"
+done < "$paths_file")"
+
+# is_covered PATH: whether PATH is, or is under, a path compartment-paths names.
+is_covered() {
+  printf '%s\n' "$covered" | P="$1/" awk 'index(ENVIRON["P"], $0 "/") == 1 { found = 1 } END { exit !found }'
+}
+
+uncovered=""
+for profile in "$@"; do
+  manifest="$(nono profile show "$profile" --format manifest 2> /dev/null)" || continue
+  writable="$(printf '%s' "$manifest" |
+    jq -r '.filesystem.grants[] | select(.access != "read" and .type != "directory") | .path')"
+  while IFS= read -r p; do
+    case "$p" in '' | /dev/* | /proc/*) continue ;; esac
+    case "$p/" in "$here"/*) continue ;; esac
+    is_covered "$p" || uncovered="$uncovered  $profile: $p
+"
+  done << EOF
+$writable
+EOF
+done
+
+[ -n "$uncovered" ] || exit 0
+printf 'compart check: WARNING: these nono profiles let agents write files every compartment shares; add each to compartment-paths (ro, inside a private directory, or shared) (see compartments.md, "bwrap: the filesystem view"):\n%s' "$uncovered" >&2
+exit 1

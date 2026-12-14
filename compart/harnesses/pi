@@ -1,0 +1,14 @@
+# compart pi [ARGUMENT...]: the pi coding agent, with the model
+# providers nono's nolabs-ai/pi pack allows (see harnesses/README).
+# shellcheck shell=sh disable=SC2034 # compart uses profile.
+profile=nolabs-ai/pi
+[ "$harness_mode" = run ] || return 0
+pi_bin="$(command -v pi)" || die "pi isn't installed."
+# The pack doesn't grant where npm installs pi's own files: the package
+# directory, which holds its program (dist/...).
+pi_real="$(readlink -f "$pi_bin")"
+pi_dir="${pi_real%%/dist/*}"
+# pi has no approval prompts to turn off for approvals none: its tools
+# just run. (Its --approve is something else: it trusts settings and
+# extensions the workspace holds.)
+set -- --read "$pi_dir" -- "$pi_bin" "$@"

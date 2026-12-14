@@ -51,10 +51,10 @@ You are running in an Ubuntu Linux VM running on top of a MacOS host via UTM.
   early in development.
 * Temporary files destinated for deletion can be stored in the current directory but I generally prefer them prefixed with `,` to make that clear.
 * Don't use /tmp to avoid sharing and interference.
-* If `$BULKHEAD_INBOX` is set, it's a directory of files I've given you
+* If `$COMPART_INBOX` is set, it's a directory of files I've given you
   for this workspace; you can read them but not change them. Put things
   you want me to review that don't belong in the workspace (e.g., a
-  proposed PR description) in `$BULKHEAD_OUTBOX`; you can read and
+  proposed PR description) in `$COMPART_OUTBOX`; you can read and
   revise them there.
 * To read a web page or PDF, download it once with a tool that honors
   `HTTPS_PROXY` (e.g., `curl -fsSL`) into a local directory (e.g.,

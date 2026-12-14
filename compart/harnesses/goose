@@ -1,0 +1,20 @@
+# compart goose [ARGUMENT...]: goose, with the model providers nono's
+# nolabs-ai/goose pack allows (see harnesses/README). Each compartment
+# has its own ~/.config/goose (see compartment-paths), so goose asks
+# its first-run questions in each. goose's own checks (e.g.,
+# GOOSE_MODE) are yours to set; they add to the compartment, but don't
+# replace it. A compartment has no keyring service, so goose keeps any
+# key you give it in its (private) config directory.
+# shellcheck shell=sh disable=SC2034 # compart uses profile.
+profile=nolabs-ai/goose
+[ "$harness_mode" = run ] || return 0
+goose_bin="$(command -v goose)" || die "goose isn't installed."
+GOOSE_DISABLE_KEYRING=1
+export GOOSE_DISABLE_KEYRING
+# With approvals none, goose's auto mode, which asks nothing. Its
+# environment beats its config.yaml, so a setting there can't change it.
+if "$yolo"; then
+  GOOSE_MODE=auto
+  export GOOSE_MODE
+fi
+set -- -- "$goose_bin" "$@"

@@ -139,7 +139,7 @@ KEYCHAIN_PREFIX="bulkhead-"
 # the same token into a single child process's environment instead, the
 # same ephemeral, human-approved pattern as everything else here.
 #
-# GH_PUBLIC_TOKEN (used by anon-access, not listed here since it's not a
+# GH_PUBLIC_TOKEN (used by compart-site/env.sh, not listed here since it's not a
 # git host secret) is stored under the name "GH_PUBLIC_TOKEN!", not
 # "GH_PUBLIC_TOKEN": a trailing "!" is what marks a Keychain entry as
 # releasable without a human approval dialog (see secrets-server.template.py's
@@ -176,7 +176,7 @@ NFTABLES_ALLOWED_TCP_PORTS="22 80 443"
 # others). One of these, nolabs-ai/claude, is what compart claude runs under.
 # Filesystem access every pack should have beyond what its own profile
 # grants (toolchain dirs, etc.) isn't configured here: edit
-# nono-default-profile.json instead, since every pack below extends
+# compart/profiles/default.json instead, since every pack below extends
 # nono's "default" profile, which is what that file becomes on install.
 NONO_AGENT_PROFILES="nolabs-ai/claude nolabs-ai/goose nolabs-ai/pi"
 

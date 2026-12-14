@@ -1,0 +1,67 @@
+# compart pi [ARGUMENT...]: pi, against the Mac's local AI models (see
+# engine.sh and compart's harnesses/README), with no network activity
+# of its own (no model catalog refresh, version check, or telemetry).
+# This replaces compart's own pi. vm-setup.sh installs pi where
+# "npm install -g" would, and our extensions for pi (named in pi's
+# settings).
+#
+# compart pi --list-models lists the models it would serve, and
+# compart pi --model FOO uses FOO for that session, not the default.
+# shellcheck shell=sh disable=SC2034 # compart uses profile.
+profile=nolabs-ai/pi
+[ "$harness_mode" = run ] || return 0
+# shellcheck source=SCRIPTDIR/../engine.sh
+. "$site/engine.sh"
+pi_dir=/usr/local/lib/node_modules/@earendil-works/pi-coding-agent
+engine_need_file "$bulkhead_lib/pi-models.jq" "$bulkhead_lib/pi-next-steps.js" "$bulkhead_lib/pi-prose-style.js"
+[ -x /usr/local/bin/pi ] ||
+  die "pi isn't installed on this VM; run ./vm-setup.sh."
+engine_setup
+
+# Rewrite pi's list of models (~/.pi/agent/models.json, by pi-models.jq)
+# from the engine's, if that changed, keeping the old one as
+# models.json.bak. So a change on the Mac (see manage-models.sh there)
+# reaches pi the next time you start it.
+pi_agent_dir="$HOME/.pi/agent"
+mkdir -p "$pi_agent_dir"
+pi_new="$(mktemp "$pi_agent_dir/models.json.XXXXXX")"
+printf '%s' "$engine_models" | jq -f "$bulkhead_lib/pi-models.jq" > "$pi_new" ||
+  { rm -f "$pi_new"; exit 1; }
+if cmp -s "$pi_new" "$pi_agent_dir/models.json"; then
+  rm -f "$pi_new"
+else
+  [ ! -f "$pi_agent_dir/models.json" ] || cp "$pi_agent_dir/models.json" "$pi_agent_dir/models.json.bak"
+  mv "$pi_new" "$pi_agent_dir/models.json"
+fi
+
+# A later --model (in "$@") overrides this. pi refuses --provider
+# without --model, so with no default you must give one.
+if [ -n "$engine_default" ]; then
+  set -- --model "$engine_default" "$@"
+else
+  case " $* " in
+    *" --model "* | *" --model="*) ;;
+    *) die "there's no default model to use (see the warning above); pass --model, or set a default on the Mac with ./manage-models.sh default." ;;
+  esac
+fi
+# The model pi will use: the last --model. Say if the engine hasn't
+# loaded it.
+pi_model=""
+pi_prev=""
+for pi_a; do
+  [ "$pi_prev" != --model ] || pi_model="$pi_a"
+  case "$pi_a" in --model=*) pi_model="${pi_a#--model=}" ;; esac
+  pi_prev="$pi_a"
+done
+case " $* " in
+  *" --list-models "* | *" --help "* | *" -h "* | *" --version "*) pi_model="" ;;
+esac
+[ -z "$pi_model" ] || engine_note "$pi_model"
+# pi has no approval prompts to turn off for approvals none: its tools
+# just run. (Its --approve is something else: it trusts settings and
+# extensions the workspace holds.)
+PI_OFFLINE=1
+PI_SKIP_VERSION_CHECK=1
+PI_TELEMETRY=0
+export PI_OFFLINE PI_SKIP_VERSION_CHECK PI_TELEMETRY
+set -- --read "$pi_dir" --open-port "$engine_port" -- /usr/local/bin/pi --provider mac-local "$@"

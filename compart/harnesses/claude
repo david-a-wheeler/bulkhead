@@ -1,0 +1,49 @@
+# compart claude [ARGUMENT...]: Claude Code (see harnesses/README).
+#
+# compart-claude (profiles/compart-claude.json) extends
+# nolabs-ai/claude, nono's own profile for Claude Code, with Claude
+# Code's own hosts.
+#
+# Each compartment has its own ~/.claude, but they share one login, in
+# $claude_creds, which we name in nono's environment (not the profile's
+# set_vars, which nono overrides for this variable). That file must hold
+# only nono's phantom tokens, which work only through nono's proxy, so
+# we refuse a real login there, and in the compartment's own ~/.claude
+# (where Claude kept its login before). compartments.md, "Claude's
+# login", says why. The directory must exist before nono starts, or
+# nono drops the grant.
+# shellcheck shell=sh disable=SC2034 # compart uses profile.
+profile=compart-claude
+[ "$harness_mode" = run ] || return 0
+
+# claude_refuse_login FILE: stop if the Claude credentials FILE holds a
+# real refresh token (anything but nono's phantoms, nono_...), which
+# agents could read.
+claude_refuse_login() {
+  [ -f "$1" ] || return 0
+  claude_refresh="$(jq -r '.claudeAiOauth.refreshToken // empty' "$1" 2> /dev/null)" ||
+    die "can't read $1; delete it, then log in again with /login."
+  case "$claude_refresh" in
+    '' | nono_*) ;;
+    *) die "$1 holds a real Claude login, which agents could read. Delete it, revoke that login in your Claude account's settings, then run compart claude and, if it asks, log in again with /login (see compartments.md, \"Claude's login\")." ;;
+  esac
+}
+
+claude_creds="$HOME/.local/state/compart/claude-credentials"
+if [ ! -d "$claude_creds" ]; then
+  mkdir -p "$(dirname "$claude_creds")"
+  mkdir -m 700 "$claude_creds"
+fi
+claude_refuse_login "$claude_creds/.credentials.json"
+claude_refuse_login "$(state_path "$HOME/.claude")/.credentials.json"
+CLAUDE_SECURESTORAGE_CONFIG_DIR="$claude_creds"
+export CLAUDE_SECURESTORAGE_CONFIG_DIR
+# With approvals none, Claude's bypass mode. Claude asks you to accept
+# that mode once, and saves your answer in your shared settings, which
+# compartments can't write, so it'd ask every time; this setting (here,
+# for this session only) skips that question.
+if "$yolo"; then
+  # (Split, since the whole name would set off nono's hook.)
+  set -- --dangerously-skip-permissions --settings '{"skipDangerousMode''PermissionPrompt":true}' "$@"
+fi
+set -- -- claude "$@"

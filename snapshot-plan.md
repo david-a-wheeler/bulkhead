@@ -1,6 +1,6 @@
 # Snapshots: undoing an agent's damage
 
-Status (2026-11-24): built (`bulkhead-snapshot`), but not yet used day
+Status (2026-11-24): built (`compart-snapshot`), but not yet used day
 to day. `compartments.md`, "Snapshots", documents it; once it's proven,
 this moves to `archive/`.
 
@@ -21,13 +21,13 @@ dossier, and only code outside the sandbox writes them.
 - Each snapshot also records the repository's refs (`git
   for-each-ref`), so you can bring back a deleted or moved branch while
   its commit still exists. We don't save commits or the rest of
-  `.git`: `bulkhead-git-check` already watches its config and hooks
+  `.git`: `compart-git-check` already watches its config and hooks
   (see `compartments.md`, "Git runs commands from local files"), and
   most commits you care about are pushed.
 
 ## When
 
-At launch, by `compart`, after `bulkhead-git-check`, before the agent
+At launch, by `compart`, after `compart-git-check`, before the agent
 starts. That's the state you want back, it includes your own edits
 between sessions, and unlike a snapshot at exit, it can't be skipped by
 a crash. If a snapshot fails, the session doesn't start.
@@ -62,7 +62,7 @@ once they're more than 30 days old.
 
 ## Commands
 
-`bulkhead-snapshot take|list|diff|restore|refs`:
+`compart-snapshot take|list|diff|restore|refs`:
 
 - `list`: snapshots, newest first.
 - `diff [SNAPSHOT] [PATH...]`: what changed since a snapshot (default

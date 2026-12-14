@@ -1,0 +1,702 @@
+#!/bin/sh
+# compart: run an AI harness in this workspace's compartment (see
+# compartments.md) under nono, e.g., "compart claude" or
+# "compart pi --print 'Say hello'". Each harness is a file, in your
+# site's harnesses/ directory (COMPART_SITE_DIR, by default
+# /usr/local/etc/compart) or else compart's own harnesses/ directory,
+# that adds only what that harness alone needs (see harnesses/README).
+# So adding a harness means adding one file. For every harness, we
+# check the workspace, take a snapshot of its tracked files (see
+# compart-snapshot), so you can undo an agent's damage, add the
+# workspace's nono options (from its dossier; see compart-workspace),
+# and start the compartment (compart-enter) without your credentials in
+# its environment. When the session ends, we check the workspace again.
+#
+# "compart sh [COMMAND [ARGUMENTS...]]" (harnesses/sh) runs COMMAND (or,
+# with none, your $SHELL) in the compartment, under the same shared
+# policy as any harness, e.g., to run code an agent wrote (compart sh
+# make test), to see what an agent sees, or to run a tool you don't
+# trust. We exit with COMMAND's status, and write our own messages to
+# stderr, so stdout is COMMAND's alone.
+#
+# "compart dossier" prints the workspace's dossier, e.g., for
+# cd "$(compart dossier)". It works it out from the workspace's path,
+# not from anything an agent can write.
+#
+# "compart check" checks the workspace as a launch would, plus a few
+# things about your setup, and starts nothing. Run it before you run git
+# in a workspace after a session you didn't watch.
+#
+# "compart policy" shows what the workspace's policy (in its dossier's
+# policy/; see compartments.md, "Workspace policy") lets its agents do
+# beyond the shared defaults; "compart policy add FILE VALUE",
+# "compart policy remove FILE VALUE", and "compart policy set approvals
+# ask|none" change it. Changes take effect at the next launch. No agent
+# can do this from inside a compartment, which can't see the dossier.
+#
+# The sandbox policy every harness shares (files and network) is nono's
+# "default" profile (profiles/default.json), which install.sh installs
+# and every nono pack extends. Outside ~/sensitive, we also add
+# compart-broad (GET and HEAD to the whole web). To allow one more host
+# for one run, set NONO_ALLOW_DOMAIN, e.g.,
+# NONO_ALLOW_DOMAIN=docs.example.org compart claude; that matters only
+# under ~/sensitive, since elsewhere compart-broad's GET-only rules
+# still apply to it.
+
+set -eu
+
+bin="$(dirname "$(readlink -f "$0")")"
+site="${COMPART_SITE_DIR:-/usr/local/etc/compart}"
+
+usage() {
+  cat << EOF
+Usage: compart HARNESS [ARGUMENT...]
+       compart sh [COMMAND [ARGUMENT...]]
+       compart dossier | check | help
+       compart policy [show]
+       compart policy add|remove FILE VALUE
+       compart policy set approvals ask|none
+
+Run an AI harness, or a command, in this workspace's compartment.
+
+  HARNESS         one of: $(harness_names | tr '\n' ' ')
+  sh              run COMMAND (or your \$SHELL) in the compartment, e.g.,
+                  code an agent wrote (compart sh make test); exits with
+                  COMMAND's status
+  dossier         print the workspace's dossier
+  check           check the workspace as a launch would; start nothing
+  policy          show or change what the workspace's agents may do;
+                  FILE is local-ports, expose-ports, forward-ports, or
+                  env (VALUE is NAME=VALUE to add, NAME to remove)
+  help, --help    show this
+
+See compartments.md, especially "Workspace policy".
+EOF
+}
+
+die() {
+  echo "compart: $*" >&2
+  exit 1
+}
+
+# harness_file NAME: print the file for harness NAME: your site's, else
+# compart's own. Fails if there's none. A name is letters, digits, and
+# "-", so it can't name a file elsewhere.
+harness_file() {
+  case "$1" in '' | -* | *[!a-z0-9-]*) return 1 ;; esac
+  for hf in "$site/harnesses/$1" "$(dirname "$bin")/harnesses/$1"; do
+    [ ! -f "$hf" ] || { printf '%s\n' "$hf"; return 0; }
+  done
+  return 1
+}
+
+# harness_names: print every harness's name, one per line.
+harness_names() {
+  for hn in "$site/harnesses/"* "$(dirname "$bin")/harnesses/"*; do
+    case "${hn##*/}" in *[!a-z0-9-]*) continue ;; esac
+    [ ! -f "$hn" ] || printf '%s\n' "${hn##*/}"
+  done | LC_ALL=C sort -u
+}
+
+# harness_profiles: print every harness's nono profile, one per line.
+# A harness file sets $profile first, then returns if $harness_mode
+# isn't "run" (see harnesses/README).
+harness_profiles() {
+  for hn in $(harness_names); do
+    (
+      harness_mode=profile
+      profile=""
+      # shellcheck disable=SC1090 # A harness's file.
+      . "$(harness_file "$hn")" < /dev/null > /dev/null
+      printf '%s\n' "$profile"
+    )
+  done | LC_ALL=C sort -u
+}
+
+# shellcheck disable=SC2329 # Harness files use it.
+# state_path PATH: where a harness's PATH (one compartment-paths makes
+# private) is, as the agent will see it: the compartment's own copy,
+# named as compart-enter names it, or, with COMPART_DISABLE, PATH.
+state_path() {
+  if [ -n "${COMPART_DISABLE:-}" ]; then
+    printf '%s\n' "$1"
+  else
+    printf '%s/state/%s\n' "$dossier" "$(printf '%s' "${1#/}" | tr '/' '%')"
+  fi
+}
+
+# The workspace policy files (in the dossier's policy/; see
+# compartments.md, "Workspace policy"). In each, blank lines and those
+# starting with "#" don't count, and a bad line is an error.
+
+# check_port FILE P: P is a port number, with no leading zeros.
+check_port() {
+  case "$2" in
+    '' | *[!0-9]* | 0*) die "$1: not a port number: $2" ;;
+  esac
+  [ "$2" -le 65535 ] || die "$1: not a port number (1-65535): $2"
+}
+
+# ports FILE: print FILE's ports (one port number per line).
+# shellcheck disable=SC2094 # check_port only names FILE in a message.
+ports() {
+  [ -f "$1" ] || return 0
+  while IFS= read -r p || [ -n "$p" ]; do
+    case "$p" in '' | '#'*) continue ;; esac
+    check_port "$1" "$p"
+    echo "$p"
+  done < "$1"
+}
+
+# check_env FILE LINE: LINE is NAME=VALUE, with a NAME that doesn't
+# configure the sandbox itself (nono's and ours), which this file isn't
+# for: nono-profile.json changes nono's policy.
+check_env() {
+  case "$2" in *=*) ;; *) die "$1: not NAME=VALUE: $2" ;; esac
+  case "${2%%=*}" in
+    '' | [0-9]* | *[!A-Za-z0-9_]*) die "$1: not a variable name: ${2%%=*}" ;;
+    NONO_* | COMPART_*) die "$1: ${2%%=*} would change the sandbox itself; use nono-profile.json for that." ;;
+  esac
+}
+
+# env_lines FILE: print FILE's NAME=VALUE lines.
+# shellcheck disable=SC2094 # check_env only names FILE in a message.
+env_lines() {
+  [ -f "$1" ] || return 0
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in '' | '#'*) continue ;; esac
+    check_env "$1" "$l"
+    printf '%s\n' "$l"
+  done < "$1"
+}
+
+# approvals FILE: print "ask" (the default) or "none", the one word
+# FILE may hold.
+approvals() {
+  ap_value=""
+  if [ -f "$1" ]; then
+    while IFS= read -r l || [ -n "$l" ]; do
+      case "$l" in
+        '' | '#'*) continue ;;
+        ask | none) [ -z "$ap_value" ] || die "$1: give only one of ask or none." ;;
+        *) die "$1: not ask or none: $l" ;;
+      esac
+      ap_value="$l"
+    done < "$1"
+  fi
+  echo "${ap_value:-ask}"
+}
+
+# compart-loopback (compart/profiles/compart-loopback.json) also opens port 0 and
+# Linux's ephemeral range, so programs that let the kernel pick a port
+# (e.g., chromedriver, Capybara) work. That's harmless only because the
+# loopback is the compartment's own, so a forwarded port (which reaches
+# the VM) mustn't be in that range. Keep these the same as the profile's.
+eph_lo=32768
+eph_hi=60999
+
+# read_policy: read and check $dossier's policy, setting $local_ports,
+# $expose_ports, $forward_ports, $env_lines, $approvals, and
+# $nono_extra (its nono-profile.json, or empty). Returns 1 (having said
+# why) if any of that fails, but still runs every check it can.
+read_policy() {
+  rp_ok=true
+  local_ports="$(ports "$dossier/policy/local-ports")" || rp_ok=false
+  expose_ports="$(ports "$dossier/policy/expose-ports")" || rp_ok=false
+  forward_ports="$(ports "$dossier/policy/forward-ports")" || rp_ok=false
+  # A forwarded port is pasta's inside the compartment, so no agent can
+  # listen on it, and it reaches the VM, so it mustn't be in the range
+  # compart-loopback opens.
+  for p in $forward_ports; do
+    if [ "$p" -ge "$eph_lo" ] && [ "$p" -le "$eph_hi" ]; then
+      echo "compart: port $p in policy/forward-ports is in the range $eph_lo-$eph_hi that every compartment may use on its own loopback; forward a port outside it." >&2
+      rp_ok=false
+    fi
+    for q in $local_ports $expose_ports; do
+      [ "$q" = "$p" ] || continue
+      echo "compart: port $p is in policy/forward-ports, for a VM service, and in local-ports or expose-ports, for the agent's own server; it can't be both." >&2
+      rp_ok=false
+    done
+  done
+  env_lines="$(env_lines "$dossier/policy/env")" || rp_ok=false
+  approvals="$(approvals "$dossier/policy/approvals")" || rp_ok=false
+  nono_extra=""
+  if [ -e "$dossier/policy/nono-profile.json" ]; then
+    if nono profile show "$dossier/policy/nono-profile.json" --format manifest > /dev/null 2>&1; then
+      nono_extra="$dossier/policy/nono-profile.json"
+    else
+      echo "compart: nono can't use $dossier/policy/nono-profile.json; run nono profile show on it to see why." >&2
+      rp_ok=false
+    fi
+  fi
+  "$rp_ok"
+}
+
+# launch_checks AFTER: prepare the workspace's dossier, read its policy
+# (see read_policy), and check its git settings, setting $dossier too.
+# Returns 1 (having said why) if any of that fails, but still runs every
+# check it can. An agent can plant git settings that run commands when
+# you next run git here, so compart-git-check shows you any change
+# since you approved them and asks about risky ones. AFTER is true once
+# a session has ended: then a risky change you don't approve gets a
+# warning not to run git, rather than "not starting".
+launch_checks() {
+  lc_ok=true
+  dossier="$("$bin/compart-workspace" prepare)" || return 1
+  read_policy || lc_ok=false
+  if "$1"; then
+    "$bin/compart-git-check" --after || lc_ok=false
+  else
+    "$bin/compart-git-check" || lc_ok=false
+  fi
+  "$lc_ok"
+}
+
+# check_workspace AFTER: what "compart check" checks (launch_checks, plus
+# the VM's own setup), warning you about anything wrong; returns 1 if
+# anything is. It also runs when a session ends, so add new checks here.
+check_workspace() {
+  cw_ok=true
+  launch_checks "$1" || cw_ok=false
+  # install.sh's git pins (see lib/make-git-safety-env) reach you only
+  # after a new login.
+  if [ ! -f "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/50-compart-git-safety.conf" ]; then
+    echo "compart check: WARNING: git's safety settings aren't installed; run compart's install.sh." >&2
+    cw_ok=false
+  elif [ -z "${GIT_CONFIG_COUNT:-}" ]; then
+    echo "compart check: WARNING: git's safety settings aren't in your environment; log in again." >&2
+    cw_ok=false
+  fi
+  # Every harness's profile. A pack update can add a path that every
+  # compartment would share.
+  # shellcheck disable=SC2046 # Profile names have no spaces.
+  "$bin/compart-grant-check" $(harness_profiles) || cw_ok=false
+  cw_orphans="$("$bin/compart-workspace" orphans)"
+  if [ -n "$cw_orphans" ]; then
+    printf 'compart check: WARNING: these dossiers'"'"' workspaces are gone (see compartments.md, "Moving a workspace"):\n%s\n' "$cw_orphans" >&2
+    cw_ok=false
+  fi
+  "$cw_ok" || return 1
+  echo "compart check: $(pwd -P) looks as expected." >&2
+}
+
+# policy_drop FILE KIND VALUE: remove FILE's lines that KIND (line: the
+# whole line; name: an env line's name; any: every line) says match
+# VALUE, keeping comments, and set $dropped to how many it removed.
+policy_drop() {
+  pd_new="$(mktemp "$1.XXXXXX")"
+  dropped=0
+  while IFS= read -r l || [ -n "$l" ]; do
+    case "$l" in
+      '' | '#'*) ;;
+      *)
+        case "$2" in
+          line) pd_key="$l" ;;
+          name) pd_key="${l%%=*}" ;;
+          any) pd_key="$3" ;;
+        esac
+        if [ "$pd_key" = "$3" ]; then
+          dropped=$((dropped + 1))
+          continue
+        fi
+        ;;
+    esac
+    printf '%s\n' "$l"
+  done < "$1" > "$pd_new" || { rm -f "$pd_new"; exit 1; }
+  if [ "$dropped" -gt 0 ]; then
+    mv "$pd_new" "$1"
+  else
+    rm -f "$pd_new"
+  fi
+}
+
+# policy_append FILE LINE: add LINE to FILE, on a line of its own.
+policy_append() {
+  [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ] || echo >> "$1"
+  printf '%s\n' "$2" >> "$1"
+}
+
+# policy_show: print the workspace's policy.
+policy_show() {
+  ps_dir="$dossier/policy"
+  echo "Policy for $("$bin/compart-workspace" root), in $ps_dir:"
+  printf '  %-18s %s\n' approvals "$approvals"
+  for ps_f in local-ports expose-ports forward-ports; do
+    ps_list="$(ports "$ps_dir/$ps_f" | tr '\n' ' ')"
+    ps_list="${ps_list% }"
+    printf '  %-18s %s\n' "$ps_f" "${ps_list:-(none)}"
+  done
+  if [ -z "$env_lines" ]; then
+    printf '  %-18s %s\n' env "(none)"
+  else
+    printf '%s\n' "$env_lines" | sed 's/^/  env                /'
+  fi
+  if [ -e "$ps_dir/nono-profile.json" ]; then
+    printf '  %-18s\n' nono-profile.json
+    sed 's/^/    /' "$ps_dir/nono-profile.json"
+  else
+    printf '  %-18s %s\n' nono-profile.json "(none)"
+  fi
+}
+
+# policy_usage: compart policy's own help.
+policy_usage() {
+  cat << 'EOF'
+Usage: compart policy [show]
+       compart policy add|remove FILE VALUE
+       compart policy set approvals ask|none
+       compart policy help
+
+Show or change this workspace's policy: what its agents may do beyond
+the shared defaults. It's in the dossier's policy/ directory, which no
+agent can see. Changes take effect at the next launch.
+
+  show            show the policy (the default)
+  add FILE VALUE  add VALUE to FILE (for env, replace NAME's old value)
+  remove FILE VALUE
+                  remove VALUE from FILE (for env, VALUE is NAME)
+  set approvals ask|none
+                  "none" turns off each harness's approval prompts
+                  ("YOLO"); refused under ~/sensitive
+
+  FILE            VALUE
+  local-ports     a port agents may serve on, on their own loopback
+  expose-ports    a port agents may serve on, that you reach from the VM
+  forward-ports   a port of a VM service agents may reach (a real hole:
+                  agents get what any local client of it gets)
+  env             NAME=VALUE, a variable in agents' environment
+
+Edit nono-profile.json (a nono profile adding to the harness's) in
+"$(compart dossier)/policy" yourself. Examples:
+  compart policy add forward-ports 5432
+  compart policy add env PGHOST=127.0.0.1
+  compart policy set approvals none
+
+See compartments.md, "Workspace policy".
+EOF
+}
+
+# policy_cmd [ARGUMENTS...]: compart policy.
+policy_cmd() {
+  case "${1:-}" in
+    -h | --help | help)
+      policy_usage
+      exit 0
+      ;;
+  esac
+  # The command's shape, before we touch the dossier.
+  case "${1:-show} $#" in
+    "show 0" | "show 1" | "add 3" | "remove 3" | "set 3") ;;
+    *) policy_usage >&2; exit 2 ;;
+  esac
+  # The git check matters only for a launch.
+  dossier="$("$bin/compart-workspace" prepare)" || exit 1
+  pc_dir="$dossier/policy"
+  read_policy || die "fix what's named above (in $pc_dir) first."
+  case "${1:-show} $#" in
+    "show 0" | "show 1")
+      policy_show
+      return
+      ;;
+    "add 3" | "remove 3") ;;
+    "set 3")
+      [ "$2" = approvals ] || die "only approvals can be set (to ask or none)."
+      case "$3" in ask | none) ;; *) die "approvals must be ask or none, not $3." ;; esac
+      if [ "$approvals" = "$3" ]; then
+        echo "compart policy: approvals is already $3; nothing to do." >&2
+        return
+      fi
+      [ -e "$pc_dir/approvals" ] || : > "$pc_dir/approvals"
+      policy_drop "$pc_dir/approvals" any ""
+      policy_append "$pc_dir/approvals" "$3"
+      if [ "$3" = none ]; then
+        echo "compart policy: approvals is now none: from the next launch, agents here act without asking you." >&2
+      else
+        echo "compart policy: approvals is now ask: from the next launch, agents here ask you as usual." >&2
+      fi
+      return
+      ;;
+    *) policy_usage >&2; exit 2 ;;
+  esac
+  pc_file="$pc_dir/$2"
+  pc_kind=line
+  pc_value="$3"
+  case "$2" in
+    local-ports | expose-ports | forward-ports) check_port "$2" "$3" ;;
+    env)
+      pc_kind=name
+      if [ "$1" = add ]; then
+        check_env "$2" "$3"
+        pc_value="${3%%=*}"
+      else
+        pc_value="${3%%=*}"
+        check_env "$2" "$pc_value=x"
+      fi
+      ;;
+    *) die "FILE must be local-ports, expose-ports, forward-ports, or env; edit nono-profile.json yourself." ;;
+  esac
+  [ -e "$pc_file" ] || : > "$pc_file"
+  if [ "$1" = remove ]; then
+    policy_drop "$pc_file" "$pc_kind" "$pc_value"
+    if [ "$dropped" -eq 0 ]; then
+      echo "compart policy: $2 has no $3; nothing to do." >&2
+    else
+      echo "compart policy: removed $3 from $2; that takes effect at the next launch." >&2
+    fi
+    return
+  fi
+  # add. For env, a new value for a name replaces the old one.
+  if [ "$2" = env ]; then
+    if printf '%s\n' "$env_lines" | grep -qxF -- "$3"; then
+      echo "compart policy: env already has $3; nothing to do." >&2
+      return
+    fi
+    policy_drop "$pc_file" name "$pc_value"
+  elif ports "$pc_file" | grep -qxF -- "$3"; then
+    echo "compart policy: $2 already lists $3; nothing to do." >&2
+    return
+  fi
+  # What read_policy would refuse at the next launch.
+  case "$2" in
+    forward-ports)
+      [ "$3" -lt "$eph_lo" ] || [ "$3" -gt "$eph_hi" ] ||
+        die "port $3 is in the range $eph_lo-$eph_hi that every compartment may use on its own loopback, so it can't be forwarded from the VM."
+      for q in $local_ports $expose_ports; do
+        [ "$q" != "$3" ] || die "port $3 is in local-ports or expose-ports, for the agent's own server, so it can't also be forwarded from the VM."
+      done
+      ;;
+    local-ports | expose-ports)
+      for q in $forward_ports; do
+        [ "$q" != "$3" ] || die "port $3 is in forward-ports, for a VM service, so the agent can't serve on it."
+      done
+      ;;
+  esac
+  policy_append "$pc_file" "$3"
+  echo "compart policy: added $3 to $2; that takes effect at the next launch." >&2
+}
+
+[ $# -gt 0 ] || { usage >&2; exit 2; }
+harness="$1"
+shift
+case "$harness" in
+  -h | --help | help)
+    usage
+    exit 0
+    ;;
+  check)
+    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    check_workspace false || exit 1
+    exit 0
+    ;;
+  dossier)
+    [ $# -eq 0 ] || { usage >&2; exit 2; }
+    exec "$bin/compart-workspace" dossier
+    ;;
+  policy)
+    policy_cmd "$@"
+    exit 0
+    ;;
+esac
+hfile="$(harness_file "$harness")" || {
+  echo "compart: unknown harness: $harness" >&2
+  usage >&2
+  exit 2
+}
+
+launch_checks false || exit 1
+# After the git check, so we run git only on settings you approved.
+"$bin/compart-snapshot" take ||
+  die "not starting without a snapshot of the workspace (see above)."
+# Most work isn't sensitive, so we add compart-broad (GET and HEAD to
+# the whole web), except under ~/sensitive (by real path), where only
+# the narrow allowlist in nono's "default" profile applies, and agents
+# must ask you before they act: there, a person's judgment is the point
+# (see compartments.md, "Workspace policy").
+broad=compart-broad
+sensitive="$(cd "$HOME/sensitive" 2> /dev/null && pwd -P)" || sensitive=""
+case "$(pwd -P)/" in
+  "${sensitive:-/nonexistent}"/*) broad="" ;;
+esac
+[ "$approvals" = ask ] || [ -n "$broad" ] ||
+  die "policy/approvals says none, but this workspace is under ~/sensitive, where agents must ask; set it to ask (compart policy set approvals ask)."
+# Whether policy/approvals says "none": then the harness turns off its
+# own approval prompts, if it has any.
+yolo=false
+[ "$approvals" = ask ] || yolo=true
+
+# A display for the compartment's GUI programs: its own nested weston
+# window, shared by its sessions, which compart-display starts when a
+# program first connects (see compartments.md, "GUI programs"). Only
+# Wayland: no session has DISPLAY (X11), and these variables steer
+# toolkits that might try it to Wayland. With no display (e.g., over SSH),
+# the compartment gets no WAYLAND_DISPLAY either, since your desktop's
+# socket isn't there. A compartment can't reach your desktop's dconf
+# (settings) or ibus (input methods), so we keep GTK and Qt from trying:
+# otherwise they write to directories nono refuses (e.g.,
+# /run/user/UID/dconf and ~/.config/ibus), and you get a screenful of
+# warnings and a list of denials to review when the session ends.
+display=""
+desktop_wayland="${WAYLAND_DISPLAY:-}"
+# For compart-display's copying out (to your desktop's Xwayland), not
+# for the session.
+desktop_x="${DISPLAY:-}"
+desktop_xauth="${XAUTHORITY:-}"
+if [ -z "${COMPART_DISABLE:-}" ]; then
+  display="$("$bin/compart-display" dir)" || display=""
+  unset DISPLAY
+  if [ -n "$display" ]; then
+    WAYLAND_DISPLAY="$display/wayland-0"
+    XDG_SESSION_TYPE=wayland
+    GDK_BACKEND=wayland
+    QT_QPA_PLATFORM=wayland
+    SDL_VIDEODRIVER=wayland
+    MOZ_ENABLE_WAYLAND=1
+    ELECTRON_OZONE_PLATFORM_HINT=wayland
+    GSETTINGS_BACKEND=memory
+    GTK_IM_MODULE=simple
+    export WAYLAND_DISPLAY XDG_SESSION_TYPE GDK_BACKEND QT_QPA_PLATFORM \
+      SDL_VIDEODRIVER MOZ_ENABLE_WAYLAND ELECTRON_OZONE_PLATFORM_HINT \
+      GSETTINGS_BACKEND GTK_IM_MODULE
+    unset QT_IM_MODULE QT_IM_MODULES XMODIFIERS
+  else
+    unset WAYLAND_DISPLAY
+  fi
+fi
+
+# The harness's file sets $profile (its nono profile) and leaves "$@" as
+# its own nono options, then "--", then the command to run. It may set
+# $forward, VM ports to forward into the compartment (see compart-enter).
+forward=""
+profile=""
+harness_mode=run
+# shellcheck disable=SC1090 # The harness's file, found above.
+. "$hfile"
+[ -n "$profile" ] || die "$hfile set no nono profile."
+
+# The rest of the command line, besides the harness's own part:
+#   compart-enter [--nono-extra FILE] --nono-profile PROFILE
+#       [--forward-port P]... [--expose-port P]... [--display-dir DIR]
+#     nono run --profile PROFILE --allow-cwd --extends compart-loopback
+#       [--extends compart-broad]
+#       [--log-file LOG] --read INBOX --read OUTBOX --write OUTBOX
+#       [--open-port P]...
+#       [--allow-unix-socket-dir DIR] HARNESS-NONO-OPTIONS -- COMMAND...
+# compart-enter takes the options and runs, nested:
+#   pasta: a private network namespace, passing only those ports;
+#   bwrap: private mounts (compartment-paths, e.g., /tmp and ~/.claude,
+#     and each other directory PROFILE lets agents write);
+#   nono run ...: the sandbox, which then runs COMMAND.
+# With a policy/nono-profile.json (FILE), nono runs with --profile FILE
+# --extends PROFILE instead, since --extends takes only a profile's
+# name, and FILE (in the dossier) has none. The harness's profile is
+# then nono's base, and FILE adds to it (or overrides what it names).
+#
+# Ports are only digits (ports checks them), and profile names have no
+# spaces, so we can split them.
+#
+# policy/forward-ports adds to the harness's own forwarded ports.
+for p in $forward_ports; do
+  case " $forward " in *" $p "*) ;; *) forward="${forward:+$forward }$p" ;; esac
+done
+compartment_opts="--nono-profile $profile"
+for p in $forward; do compartment_opts="$compartment_opts --forward-port $p"; done
+for p in $expose_ports; do compartment_opts="$compartment_opts --expose-port $p"; done
+# compart-display's directory has no spaces (it checks).
+[ -z "$display" ] || compartment_opts="$compartment_opts --display-dir $display"
+# The workspace's local ports (and exposed ones, which its agents use
+# too) are on the compartment's own loopback, and its forwarded ones
+# lead to the VM, but nono still refuses any port not opened.
+open_opts=""
+for p in $local_ports $expose_ports $forward_ports; do open_opts="$open_opts --open-port $p"; done
+# The display's socket: a directory, since a new launcher makes a new one.
+[ -z "$display" ] || open_opts="$open_opts --allow-unix-socket-dir $display"
+for p in $forward; do
+  case "$p" in '' | *[!0-9]*) die "$hfile forwarded a port that isn't a number: $p" ;; esac
+  [ "$p" -lt "$eph_lo" ] || [ "$p" -gt "$eph_hi" ] ||
+    die "port $p reaches the VM, but compart-loopback opens every port from $eph_lo to $eph_hi; use a port outside that range."
+done
+# policy/env, after the harness, so it can override what the harness
+# set. Names are checked, so export takes each line as one assignment.
+while IFS= read -r l; do
+  [ -z "$l" ] || export "${l?}"
+done << EOF
+$env_lines
+EOF
+# nono logs to stderr by default, where its proxy's warnings land on top
+# of a harness's full-screen display. So we log to the dossier, where no
+# agent can change or erase it, keeping one old log once it passes 1 MB.
+# --log-file, not NONO_LOG_FILE, so the sandboxed command doesn't
+# inherit a path it can't write. If you set NONO_LOG_FILE, nono uses it.
+log=""
+if [ -z "${NONO_LOG_FILE:-}" ]; then
+  log="$dossier/logs/nono.log"
+  if [ -f "$log" ] && [ "$(wc -c < "$log")" -gt 1000000 ]; then
+    mv -f "$log" "$log.1"
+  fi
+fi
+# The inbox holds files you give the agent (it can't change them); the
+# outbox, files the agent gives you (read-write, so it can revise them).
+# We grant that as --read plus --write, which nono merges, since nono
+# splits --allow's path at each comma (e.g., ~/projects/,x.dossier would
+# grant ~/projects/ instead), but not --read's or --write's.
+export COMPART_INBOX="$dossier/inbox" COMPART_OUTBOX="$dossier/outbox"
+# shellcheck disable=SC2086 # $compartment_opts and $open_opts split on purpose.
+set -- ${nono_extra:+--nono-extra "$nono_extra"} $compartment_opts \
+  nono run --profile "${nono_extra:-$profile}" ${nono_extra:+--extends "$profile"} \
+  --allow-cwd --extends compart-loopback ${broad:+--extends "$broad"} \
+  ${log:+--log-file "$log"} --read "$COMPART_INBOX" --read "$COMPART_OUTBOX" --write "$COMPART_OUTBOX" \
+  $open_opts "$@"
+
+# Your credentials stay out of the session. We remove the variables we
+# know hold them (or reach them, e.g., your SSH agent's socket), rather
+# than pass on only known-safe ones, since harnesses need much of your
+# environment. That's defense in depth: the main defense is to keep
+# long-lived secrets off this machine. The sockets these name aren't in
+# a compartment's /run anyway (see compart-enter); unsetting them saves
+# tools a confusing failure. We keep DISPLAY and XAUTHORITY above, for
+# the display's own use.
+unset SSH_AUTH_SOCK GPG_AGENT_INFO XAUTHORITY \
+  DBUS_SESSION_BUS_ADDRESS DBUS_STARTER_ADDRESS DBUS_STARTER_BUS_TYPE \
+  GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN
+# Your site's env.sh may set more for every session, and remove more
+# (see harnesses/README). We source it in a function, so it can't
+# change the command line ("$@").
+site_env() {
+  # shellcheck disable=SC1091 # Your site's.
+  . "$site/env.sh"
+}
+[ ! -f "$site/env.sh" ] || site_env
+
+# We don't exec, so we can check the workspace when the session ends. A
+# trap (unlike ignoring a signal) doesn't pass on to the harness, so
+# Ctrl-C still reaches it, but doesn't stop us.
+trap : INT QUIT
+# A shared lock for the session's length, so compart-snapshot restore
+# knows not to run meanwhile. The session doesn't get the descriptor.
+exec 9> "$dossier/logs/sessions.lock"
+flock -s 9
+# While we hold that lock, so the last session can't stop the display
+# meanwhile.
+[ -z "$display" ] || WAYLAND_DISPLAY="$desktop_wayland" DISPLAY="$desktop_x" XAUTHORITY="$desktop_xauth" \
+  "$bin/compart-display" start ||
+  echo "compart: continuing without a display (see above)." >&2
+# A per-directory temp and cache directory, not the shared /tmp and
+# ~/.cache, so a tool run in one directory (e.g., pip or npm) can't read
+# or poison another's. npm ignores XDG_CACHE_HOME, so we tell it too.
+# Only the session gets these: we never use files in the workspace,
+# which its agents control.
+status=0
+env TMPDIR="$PWD/.tmp" XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
+  "$bin/compart-enter" "$@" 9>&- || status=$?
+exec 9>&-
+trap - INT QUIT
+# The last session here stops the display: an exclusive lock is ours
+# only once no other session holds its shared one.
+[ -z "$display" ] || flock -n "$dossier/logs/sessions.lock" "$bin/compart-display" stop || :
+# A blank line sets our report apart from the session's last output.
+echo >&2
+check_workspace true || :
+# Another session may still be running here, so remind you how to check
+# again later.
+echo "compart: run 'compart check' here any time (e.g., before you run git) to check for risky changes." >&2
+exit "$status"

@@ -1,0 +1,207 @@
+#!/bin/sh
+# compart-git-check: notice when the settings that a workspace's git
+# repositories give git change, and ask you to approve a risky change.
+# compart runs it before each session (refusing to start unless you
+# approve) and after (warning you if you don't). Run it yourself before
+# you run git in a workspace after a session you didn't watch. Run it
+# outside every sandbox. See compartments.md, "Git runs commands from
+# local files".
+#
+# Usage: compart-git-check [--after] [--yes] [DIR]
+#   --after  the session is over: on a change you don't approve, warn
+#            you not to run git there, instead of refusing to start
+#   --yes    approve any change without asking
+# DIR defaults to the current directory. It exits 0 if nothing changed
+# or nothing risky changed, or you approved it, else 1.
+#
+# Why: an agent can write its workspace's .git, so it can plant
+# settings that run a command, or send your push elsewhere, the next
+# time you run git there, outside every sandbox. install.sh pins the
+# riskiest keys, but it can't pin keys whose names a repository picks
+# (e.g., filter.NAME.smudge or url.NAME.insteadOf). So we record what
+# you've approved in the dossier's git/approved, where no agent can
+# reach, and show you a risky change and ask you to approve it (see
+# git-config-risks); we record any other change without a word.
+#
+# For each .git (directory or file) anywhere in the workspace, except
+# below a directory named .tmp (a compartment's /tmp, full of scratch
+# repositories you'd have to go into to run git in, so they'd only bury
+# real news), we
+# record where git keeps the repository, its local and worktree config
+# (as "git config --list --show-scope --includes" gives it, so files it
+# includes count too; see git-config-entries.awk), and the SHA-256
+# hash of each hook, plus where a plain "git push" sends each branch
+# (instead of the keys that pick that, which would bury you in noise). Reading these runs nothing from the repository.
+# git-config-risks says what each kind of change can do. The first run
+# for a workspace records what's there without asking.
+set -eu
+
+bin="$(dirname "$(readlink -f "$0")")"
+LIB_DIR="${COMPART_LIB_DIR:-$(dirname "$bin")/lib}"
+tab="$(printf '\t')"
+
+say() {
+  echo "compart: $*" >&2
+}
+# Show a path or name on one line, with no control characters.
+shown() {
+  printf '%s' "$1" | LC_ALL=C tr -c '[:print:]' '?'
+}
+
+# Internal: find runs "compart-git-check --repo ROOT OUTDIR GIT..." to
+# record each repository in OUTDIR, in a file named for its path, so
+# the result doesn't depend on the order find finds them in.
+if [ "${1:-}" = --repo ]; then
+  root="$2"
+  out="$3"
+  shift 3
+  for git in "$@"; do
+    dir="$(dirname "$git")"
+    rel="${dir#"$root"}"
+    rel="${rel#/}"
+    rel="$(shown "${rel:-.}")"
+    file="$out/$(printf '%s' "$dir" | sha256sum | cut -c1-64)"
+    # GIT_DIR, so git doesn't look above a .git that isn't a repository.
+    if ! where="$(cd "$dir" && GIT_DIR="$git" git rev-parse --path-format=absolute \
+      --git-dir --git-common-dir 2> /dev/null)"; then
+      printf '%s\terror\tnot a repository git can read\n' "$rel" > "$file"
+      continue
+    fi
+    gitdir="$(printf '%s\n' "$where" | sed -n 1p)"
+    common="$(printf '%s\n' "$where" | sed -n 2p)"
+    {
+      printf '%s\trepo\t%s\n' "$rel" "$rel"
+      for d in git-dir common-dir; do
+        if [ "$d" = git-dir ]; then p="$gitdir"; else p="$common"; fi
+        case "$p" in
+          "$root"/*) p="${p#"$root"/}" ;;
+        esac
+        printf '%s\t%s\t%s\n' "$rel" "$d" "$(shown "$p")"
+      done
+      if (cd "$dir" && GIT_DIR="$git" git config --list --show-scope --includes -z) > "$file.z" 2> /dev/null; then
+        tr '\0' '\001' < "$file.z" | awk -v repo="$rel" -f "$LIB_DIR/git-config-entries.awk"
+      else
+        printf '%s\terror\tgit can'"'"'t read its config\n' "$rel"
+      fi
+      rm -f "$file.z"
+      # Where a plain "git push" sends each branch, after pushurl and
+      # pushInsteadOf, instead of the remote and branch keys that pick
+      # it (git-config-entries.awk skips those). A branch with no
+      # remote set (or no branch yet) pushes to origin. A name that
+      # isn't a remote (e.g., a URL) is shown as it is.
+      { (cd "$dir" && GIT_DIR="$git" git for-each-ref --format='%(push:remotename)' refs/heads 2> /dev/null)
+        echo; } | sort -u | while IFS= read -r r; do
+        if [ -z "$r" ]; then
+          (cd "$dir" && GIT_DIR="$git" git remote get-url --push origin 2> /dev/null) || :
+        else
+          (cd "$dir" && GIT_DIR="$git" git remote get-url --push "$r" 2> /dev/null) || printf '%s\n' "$r"
+        fi
+      done | sort -u | while IFS= read -r u; do
+        printf '%s\tpush-to\t%s\n' "$rel" "$(shown "$u")"
+      done
+      for h in "$common"/hooks/*; do
+        [ -f "$h" ] || continue
+        case "$h" in *.sample) continue ;; esac
+        printf '%s\thook\t%s %s\n' "$rel" "$(shown "${h##*/}")" "$(sha256sum < "$h" | cut -c1-64)"
+      done
+    } > "$file"
+  done
+  exit 0
+fi
+
+after=false
+yes=false
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --after) after=true ;;
+    --yes) yes=true ;;
+    -*) echo "Usage: compart-git-check [--after] [--yes] [DIR]" >&2; exit 2 ;;
+    *) break ;;
+  esac
+  shift
+done
+[ $# -le 1 ] || { echo "Usage: compart-git-check [--after] [--yes] [DIR]" >&2; exit 2; }
+workspace="$bin/compart-workspace"
+root="$("$workspace" root "${1:-.}")"
+dossier="$("$workspace" dossier "${1:-.}")"
+[ -d "$dossier" ] || { say "$dossier doesn't exist; run compart-workspace prepare first."; exit 1; }
+gdir="$dossier/git"
+[ -d "$gdir" ] || mkdir -m 700 "$gdir"
+approved="$gdir/approved"
+
+work="$(mktemp -d "$gdir/,check.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$work/repos"
+# A directory find can't search could hide a repository, so that's a
+# change too.
+if ! find "$root" \( -name .tmp -type d -path "$root/*" \) -prune -o -name .git -prune -exec "$0" --repo "$root" "$work/repos" {} + 2> /dev/null; then
+  printf '.\terror\tcould not search all of the workspace\n' > "$work/repos/find-error"
+fi
+cat "$work/repos"/* > "$work/current" 2> /dev/null || : > "$work/current"
+
+if [ ! -f "$approved" ]; then
+  mv "$work/current" "$approved"
+  say "recorded the git settings of $root's repositories in $approved; I'll tell you when a risky one changes."
+  exit 0
+fi
+cmp -s "$approved" "$work/current" && exit 0
+
+# risk LINE: print the level ("ask" or "note") of an added line, then
+# what it can do, per git-config-risks. A line it doesn't cover asks.
+risk() {
+  rest="${1#*"$tab"}"
+  kind="${rest%%"$tab"*}"
+  what="${rest#*"$tab"}"
+  [ "$kind" != config ] || what="${what%%=*}"
+  [ "$kind" != hook ] || what="${what%% *}"
+  while read -r pattern level text; do
+    case "$pattern" in '' | '#'*) continue ;; esac
+    # Unquoted on purpose: $pattern is a pattern.
+    # shellcheck disable=SC2254
+    case "$kind:$what" in
+      $pattern) printf '%s %s\n' "$level" "$text"; return ;;
+    esac
+  done < "$LIB_DIR/git-config-risks"
+  echo ask
+}
+
+# Only an added risky line needs your approval, so that's all we show;
+# we record the rest without a word (git-check-rationale.md says why).
+diff "$approved" "$work/current" | while IFS= read -r line; do
+  case "$line" in
+    '> '*)
+      r="$(risk "${line#'> '}")"
+      [ "${r%% *}" = ask ] || continue
+      printf '  RISKY:     %s\n' "$(printf '%s' "${line#'> '}" | tr '\t' ' ')"
+      [ "${r#* }" = "$r" ] || printf '             %s\n' "${r#* }"
+      ;;
+  esac
+done > "$work/risky"
+
+if [ ! -s "$work/risky" ]; then
+  mv "$work/current" "$approved"
+  exit 0
+fi
+say "risky changes to the git settings in $root since you approved them:"
+cat "$work/risky" >&2
+if "$yes"; then
+  answer=y
+else
+  printf 'compart: did you expect the RISKY changes (approve them all)? [y/N] ' >&2
+  answer=""
+  read -r answer 2> /dev/null < /dev/tty || echo >&2
+fi
+case "$answer" in
+  y | Y | yes | YES | Yes)
+    mv "$work/current" "$approved"
+    say "approved; recorded them in $approved."
+    exit 0
+    ;;
+esac
+if "$after"; then
+  say "WARNING: don't run git in $root until you've undone these changes, or run compart-git-check there and approve them."
+else
+  say "not starting. Undo these changes, or run compart-git-check there and approve them."
+fi
+exit 1

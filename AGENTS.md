@@ -17,6 +17,9 @@ Don't read the long docs up front; look things up as you need them:
 - `README.md`: what this is and why (the two layers and threat model).
 - `INSTALL.md`: how to set up the Mac and its VMs.
 - `FILES.md`: what each file does.
+- `compart/README.md`: compart, the part of bulkhead meant for anyone,
+  which runs each agent in its workspace's compartment. Its
+  `compartments.md` (long) says how compartments work.
 - `architecture.md`: why the security design is the way it is.
 - `local-ai-plan.md` (long): the inference engine's design notes and
   history. Read only the section you need.
@@ -25,7 +28,7 @@ Don't read the long docs up front; look things up as you need them:
 
 You're probably running inside one of those VMs, under nono, right now.
 So you can't run the host-side scripts (they're macOS-only), and you
-can't get secrets: `compart claude` strips `BULKHEAD_AUTH_SESSION` on purpose,
+can't get secrets: `compart` strips `BULKHEAD_AUTH_SESSION` on purpose,
 so `git push`, `gh-session`, and similar calls fail for you. That's the
 design working, not a bug to fix.
 
@@ -61,18 +64,28 @@ redoing the work. So put policy in one shared place, not in one
 harness's wrapper or config:
 
 - Sandbox policy (files, network, DNS) goes in nono's shared `default`
-  profile (`nono-default-profile.json`), which every harness pack
+  profile (`compart/profiles/default.json`), which every harness pack
   extends.
-- Launch behavior goes in shared code: `compart`'s, after its harness
-  cases (the workspace's nono options), or the wrapper `anon-access`,
-  which `compart` calls for every harness (stripping secrets,
-  per-directory temp and caches, and the per-project compartment from
-  `bulkhead-compartment`).
-  A harness's per-project state goes in `compartment-paths` (data).
-- A harness's own case in `compart` (e.g., `compart claude`) or small profile
-  (e.g., `nono-claude-profile.json`) adds only what that harness alone
-  needs, such as its model provider's hosts or the local engine's port,
-  and says why.
+- Launch behavior goes in shared code: `compart`'s, after it runs the
+  harness's file (the workspace's nono options, stripping credentials,
+  per-directory temp and caches), or `compart-enter` (the per-project
+  compartment). A harness's per-project state goes in
+  `compart/lib/compartment-paths` (data).
+- A harness's own file (e.g., `compart/harnesses/claude`) or small
+  profile (e.g., `compart/profiles/compart-claude.json`) adds only what
+  that harness alone needs, such as its model provider's hosts, and
+  says why.
+
+## Keep compart free of bulkhead
+
+`compart/` is meant for anyone, so nothing in it may depend on the
+rest of bulkhead (the Mac, the local engine, the secrets server,
+`vm-setup.sh`, or `~/.config/bulkhead`); `compart/ci.sh` checks for
+the obvious cases. bulkhead adds what it alone needs through compart's
+site files, in `compart-site/` (e.g., the local engine's harnesses, and
+`env.sh` for our secrets). Keep compart's security code (`compart/bin/`
+and `compart/lib/`) small and clear, since a human reviews it: if a
+change there is complicated, look for a simpler design first.
 - Use existing systems the way their authors intend, where practical,
   and add only what's missing: e.g., start from nono's own profiles and
   network profiles, and use its profile mechanisms (`extends`,
@@ -96,8 +109,9 @@ in `~/.local/share/gem/credentials`, so we grant
 `~/.local/share/gem/ruby` instead of `~/.local/share/gem`. On Linux,
 nono can't deny a file inside a granted directory, so a too-broad
 grant can't be patched later with a deny rule. Check where the tool
-keeps credentials before adding a grant, and record in `FILES.md` any
-known exposure we can't avoid (e.g., `~/.cargo`).
+keeps credentials before adding a grant, and record in
+`compart/profiles/README.md` any known exposure we can't avoid (e.g.,
+`~/.cargo`).
 
 If a change seems to need a per-harness rule, first ask whether it
 belongs in the shared layer, and say so if it can't.
@@ -106,9 +120,10 @@ belongs in the shared layer, and say so if it can't.
 
 Run `./ci.sh` after every change (GitHub CI just runs the same script).
 It runs shellcheck, `dash -n`, template rendering, awk lint, `tests/`,
-and the Python unit tests. It needs shellcheck, dash, jq, node, gcc, and
-Python with PyYAML (gawk optional). Add any new plain script to its
-`PLAIN_SCRIPTS` list.
+the Python unit tests, and `compart/ci.sh` (compart's own checks). It
+needs shellcheck, dash, jq, node, gcc, and Python with PyYAML (gawk
+optional). Add any new plain script to its `PLAIN_SCRIPTS` list (or,
+in compart, to `compart/ci.sh`'s `SCRIPTS`).
 
 ## Conventions
 
@@ -123,7 +138,7 @@ Python with PyYAML (gawk optional). Add any new plain script to its
   But code that runs outside the sandbox (tests, and `compart` and what
   it calls) mustn't keep files in a workspace that it then reads or
   runs, since that workspace's agent could change them meanwhile: use
-  the dossier, as `tests/report.sh` does for tests (it points `TMPDIR`
+  the dossier, as `compart/tests/report.sh` does for tests (it points `TMPDIR`
   at the dossier's `scratch/`).
 - Prefer existing, trusted tools over new code; avoid needing root.
 - Prose (docs, comments, commit messages) is concise and plain: no em

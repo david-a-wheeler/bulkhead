@@ -1,0 +1,17 @@
+# compart sh [COMMAND [ARGUMENT...]]: run COMMAND, or your $SHELL, in
+# the compartment (see harnesses/README).
+#
+# compart-sh (profiles/compart-sh.json) is nono's own
+# linux-host-compat plus what the harness packs add for the tools
+# agents run (runtimes, git's config), with a writable workspace.
+# Unlike any harness, it may read bash's startup files (e.g., ~/.bashrc),
+# so your shell works as usual; no sandbox can write them. So never put
+# secrets in them. nono denies writing ~/.bash_history, so we keep
+# history in memory only.
+# shellcheck shell=sh disable=SC2034 # compart uses profile.
+profile=compart-sh
+[ "$harness_mode" = run ] || return 0
+HISTFILE=""
+export HISTFILE
+[ $# -gt 0 ] || set -- "${SHELL:-/bin/sh}"
+set -- -- "$@"

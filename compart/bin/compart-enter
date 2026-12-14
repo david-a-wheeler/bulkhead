@@ -1,0 +1,467 @@
+#!/bin/sh
+# compart-enter: run a command in the current directory's
+# compartment, so that what one project's agent writes, another
+# project's agent can't read (or run). compart runs every command
+# through this; nono then sandboxes the command inside it.
+#
+# The compartment is the current directory's workspace (see
+# compart-workspace, which refuses directories no agent may start in).
+# Its state lives in the workspace's dossier (DOSSIER/state), outside
+# the workspace, so it can't arrive with the workspace's contents (see
+# compartments.md); "compart-workspace prepare" (run by compart)
+# creates it. We use bubblewrap (bwrap), unprivileged, to mount over
+# the paths that compartment-paths lists:
+# e.g., a private /tmp and a private ~/.claude. Everything else is the
+# real filesystem, still limited by nono.
+#
+# We run bwrap under pasta (from passt), which gives each run its own
+# network namespace with its own loopback, so an agent can't see the
+# VM's listening ports and sockets in /proc/self/net. nono can't make
+# the namespace itself here: Ubuntu's AppArmor profile for bwrap denies
+# it the capability (see compartments.md). pasta gives the
+# namespace a route out (nftables still applies; nono's proxy and
+# sandbox still limit the agent) and DNS through the VM's resolver.
+# It forwards no ports in either direction, and doesn't map any address
+# to the VM's loopback, except:
+# - each --forward-port PORT: a connection to 127.0.0.1:PORT inside
+#   reaches 127.0.0.1:PORT on the VM (e.g., the local AI engine's tunnel).
+# - each --expose-port PORT (compart passes the dossier's
+#   policy/expose-ports): a connection to 127.0.0.1:PORT on the VM
+#   reaches the agent's server on PORT inside.
+#
+# --display-dir DIR (from compart-display, which compart runs) binds
+# DIR, which holds the compartment's own display socket, read-only, at
+# the same path.
+#
+# --nono-extra FILE (compart passes the dossier's
+# policy/nono-profile.json, which nono's sandbox adds to the harness's
+# profile) adds what FILE grants to what the compartment sees, as it
+# does for --nono-profile's grants, and binds FILE itself read-only, so
+# nono can read it there. nono grants the agent none of the dossier.
+#
+# Usage: compart-enter [--dry-run] [--nono-profile PROFILE]
+#          [--nono-extra FILE] [--forward-port PORT]...
+#          [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...]
+#        compart-enter --tidy
+# --dry-run prints the compartment's key and the pasta and bwrap
+# arguments instead of running anything (for tests). --tidy only tidies
+# the compartment's copies (see tidy below), as every launch does first.
+#
+# If bwrap or pasta can't run, this fails rather than silently running
+# without a compartment. To run without one anyway, set
+# COMPART_DISABLE=1.
+set -eu
+
+usage="Usage: compart-enter [--dry-run] [--nono-profile PROFILE] [--nono-extra FILE] [--forward-port PORT]... [--expose-port PORT]... [--display-dir DIR] COMMAND [ARG...], or compart-enter --tidy"
+dry_run=false
+nono_profile=""
+nono_extra=""
+tidy_only=false
+forward=""
+expose=""
+display_dir=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry_run=true ;;
+    --tidy) tidy_only=true ;;
+    --nono-profile)
+      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      nono_profile="$2"
+      shift
+      ;;
+    --display-dir | --nono-extra)
+      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      case "$2" in
+        /*) ;;
+        *) echo "compart-enter: $1 needs an absolute path, not $2" >&2; exit 2 ;;
+      esac
+      if [ "$1" = --display-dir ]; then
+        display_dir="$2"
+      else
+        nono_extra="$2"
+      fi
+      shift
+      ;;
+    --forward-port | --expose-port)
+      [ "$#" -ge 2 ] || { echo "$usage" >&2; exit 2; }
+      # No leading zeros, so we needn't know how pasta and nono read them.
+      case "$2" in
+        '' | *[!0-9]* | 0*) echo "compart-enter: not a port: $2" >&2; exit 2 ;;
+      esac
+      if [ "$1" = --forward-port ]; then
+        forward="${forward:+$forward,}$2"
+      else
+        expose="${expose:+$expose,}$2"
+      fi
+      shift
+      ;;
+    *) break ;;
+  esac
+  shift
+done
+"$tidy_only" || [ "$#" -gt 0 ] || { echo "$usage" >&2; exit 2; }
+
+if [ -n "${COMPART_DISABLE:-}" ] && ! "$tidy_only"; then
+  echo "compart-enter: WARNING: running without a compartment." >&2
+  exec "$@"
+fi
+
+bin="$(dirname "$(readlink -f "$0")")"
+lib="${COMPART_LIB_DIR:-$(dirname "$bin")/lib}"
+paths_file="$lib/compartment-paths"
+resolv_file="$lib/netns-resolv.conf"
+keyring="$lib/new-session-keyring"
+# What compart's install.sh installs for us. Missing or empty (e.g., after a
+# crash while it ran), each would make a compartment fail obscurely, or
+# (compartment-paths) quietly share what should be private.
+for f in "$paths_file" "$resolv_file" "$keyring"; do
+  [ -s "$f" ] || {
+    echo "compart-enter: $f is missing or empty, so not starting; reinstall compart." >&2
+    exit 1
+  }
+done
+here="$(pwd -P)"
+ws="$bin/compart-workspace"
+key="$("$ws" key)"
+root="$("$ws" root)"
+dossier="$("$ws" dossier)"
+comp="$dossier/state"
+if ! "$dry_run" && [ ! -d "$comp" ]; then
+  echo "compart-enter: no $comp; run \"compart-workspace prepare\" first (compart does)." >&2
+  exit 1
+fi
+
+# What the compartment sees of the filesystem (TRANSITIONAL: "full" is
+# the old way, a fallback to remove once "allowlist" has proven itself):
+#   allowlist  (the default) only what the harness's nono profile grants
+#              (as nono resolves it), plus what nono itself needs and
+#              what we provide; anything else isn't there at all
+#   full       the VM's whole filesystem, minus what we hide or replace
+# --tidy builds no view, so it needs no profile.
+view="${COMPART_VIEW:-allowlist}"
+case "$view" in
+  full) ;;
+  allowlist)
+    "$tidy_only" || [ -n "$nono_profile" ] ||
+      { echo "compart-enter: the allowlist view needs --nono-profile (or set COMPART_VIEW=full)." >&2; exit 1; }
+    ;;
+  *) echo "compart-enter: COMPART_VIEW must be full or allowlist, not $view." >&2; exit 2 ;;
+esac
+
+# under PATH TOP: whether PATH is TOP or inside it.
+under() {
+  case "$1/" in "${2%/}"/*) return 0 ;; esac
+  return 1
+}
+# expand PATH: print a compartment-paths PATH with "~/" and
+# "$XDG_RUNTIME_DIR/" expanded, or nothing if XDG_RUNTIME_DIR is unset.
+expand() {
+  # These patterns are the data file's literal text, not expansions.
+  # shellcheck disable=SC2088,SC2016
+  case "$1" in
+    '~/'*) printf '%s\n' "$HOME/${1#'~/'}" ;;
+    '$XDG_RUNTIME_DIR/'*)
+      [ -z "${XDG_RUNTIME_DIR:-}" ] || printf '%s\n' "$XDG_RUNTIME_DIR/${1#'$XDG_RUNTIME_DIR/'}"
+      ;;
+    /*) printf '%s\n' "$1" ;;
+    *)
+      echo "compart-enter: $paths_file: bad path: $1" >&2
+      return 1
+      ;;
+  esac
+}
+# Every path compartment-paths names, of any kind, one per line.
+covered=""
+while read -r kind path; do
+  case "$kind" in '' | '#'*) continue ;; esac
+  path="$(expand "$path")" || exit 1
+  [ -z "$path" ] || covered="$covered$path
+"
+done < "$paths_file"
+# is_covered PATH: whether compartment-paths says what PATH is.
+is_covered() {
+  while IFS= read -r c; do
+    [ -z "$c" ] || ! under "$1" "$c" || return 0
+  done << EOF
+$covered
+EOF
+  return 1
+}
+# Each private path so far, with its copy: "PATH<tab>COPY" lines.
+tab="$(printf '\t')"
+privates=""
+# private_copy PATH: set src to the compartment's own copy of PATH (in
+# the dossier, named by PATH with "/" as "%"), making it if need be, and
+# record it for tidy.
+private_copy() {
+  src="$comp/$(printf '%s' "${1#/}" | tr '/' '%')"
+  "$dry_run" || [ -d "$src" ] || mkdir -m 700 "$src"
+  privates="$privates$1$tab$src
+"
+}
+
+# What the harness's nono profile grants, as nono resolves it (extends
+# and groups): "ACCESS TYPE PATH" lines, parents before what's in them.
+# We refuse to start if nono can't say.
+grants=""
+if [ -n "$nono_profile" ]; then
+  # Separate steps, since a pipeline's status is only its last command's.
+  if ! manifest="$(nono profile show "$nono_profile" --format manifest 2> /dev/null)" ||
+    ! grants="$(printf '%s' "$manifest" |
+      jq -r '(.filesystem.grants // error("no grants")) | .[] | "\(.access) \(.type) \(.path)"')"; then
+    echo "compart-enter: can't find out what nono's $nono_profile grants, so not starting." >&2
+    exit 1
+  fi
+  # FILE alone resolves to nono's defaults plus what it names, all of
+  # which the harness's profile (which extends nono's "default") grants
+  # anyway, or which nono's sandbox will add. Where both grant a path,
+  # read sorts first, so a write grant's private copy is mounted last.
+  if [ -n "$nono_extra" ]; then
+    if ! manifest="$(nono profile show "$nono_extra" --format manifest 2> /dev/null)" ||
+      ! extra="$(printf '%s' "$manifest" |
+        jq -r '(.filesystem.grants // error("no grants")) | .[] | "\(.access) \(.type) \(.path)"')"; then
+      echo "compart-enter: can't find out what nono's $nono_extra grants, so not starting." >&2
+      exit 1
+    fi
+    grants="$grants
+$extra"
+  fi
+  grants="$(printf '%s\n' "$grants" | LC_ALL=C sort -u | LC_ALL=C sort -s -k 3)"
+fi
+
+# Build bwrap's arguments after the command, then rotate the command to
+# the end (the usual way to build an argument list in POSIX sh).
+ncmd=$#
+# pasta's user namespace maps us to root, so map us back to our own
+# uid and gid; otherwise programs see uid 0 (e.g., Claude Code then
+# picks /tmp/claude-0 and refuses it).
+set -- "$@" --unshare-user --uid "$(id -u)" --gid "$(id -g)"
+# The hostname says you're in a compartment, and which one (e.g., in a
+# prompt's \h): "c-" and at most 8 characters of the workspace's name,
+# so prompts stay short. pasta already gives each run a hostname of its
+# own ("pasta-..."), so nothing new can depend on the VM's.
+hname="$(printf '%s' "${root##*/}" | LC_ALL=C tr -c 'A-Za-z0-9-' '-' | sed 's/^-*//' | cut -c 1-8)"
+while [ "${hname%-}" != "$hname" ]; do hname="${hname%-}"; done
+set -- "$@" --unshare-uts --hostname "c-${hname:-x}"
+if [ "$view" = full ]; then
+  set -- "$@" --dev-bind / /
+  # Other workspaces are hidden: ~/projects and ~/sensitive are empty
+  # but for what's bound back below. nono denies their files anyway, but
+  # it can't stop connecting to a socket in one (e.g., another agent's
+  # browser, or its nono supervisor).
+  for d in "$HOME/projects" "$HOME/sensitive"; do
+    [ ! -d "$d" ] || set -- "$@" --tmpfs "$(cd "$d" && pwd -P)"
+  done
+else
+  # bwrap's root starts empty. Its own processes, and the symlinks in
+  # /, /etc, and /var (e.g., /bin, /etc/resolv.conf, and /var/run, which
+  # glibc uses to reach nscd): a symlink holds only its target's name,
+  # and nono grants the targets themselves (or, for /run, it's ours). And what nono
+  # itself reads and writes before it sandboxes the agent (it grants the
+  # agent none of it).
+  set -- "$@" --unshare-pid --proc /proc
+  for l in /* /etc/* /var/*; do
+    [ ! -L "$l" ] || set -- "$@" --symlink "$(readlink "$l")" "$l"
+  done
+  set -- "$@" --bind-try "$HOME/.config/nono" "$HOME/.config/nono" \
+    --bind-try "$HOME/.local/state/nono" "$HOME/.local/state/nono"
+fi
+# Its own minimal /dev, with its own ptys: the VM's /dev/pts holds
+# every terminal (yours and other agents'), and they're all ours, so an
+# agent could read their input or write into them. The agent keeps its
+# own terminal through the descriptors it inherits. Its own empty
+# /dev/shm, which the profiles grant (e.g., Python's multiprocessing
+# makes its semaphores there); the VM's is everyone's.
+set -- "$@" --dev /dev --tmpfs /dev/shm
+# Its own empty /run, with only what compartment-paths lists there: the
+# VM's /run holds every local service's socket (e.g., Docker's, the
+# session bus, systemd's, and your SSH and GPG agents), and a socket is
+# reachable by path unless nono mediates it. XDG_RUNTIME_DIR stays,
+# empty, and only ours.
+set -- "$@" --tmpfs /run
+[ -z "${XDG_RUNTIME_DIR:-}" ] || set -- "$@" --perms 0700 --dir "$XDG_RUNTIME_DIR"
+
+# The grants. /dev, /proc, /run, and /tmp are the compartment's own, so
+# a grant there means only what compartment-paths says (e.g., a profile
+# may grant all of /run, which would bring back the VM's sockets).
+# Private by default: each directory the profile lets agents write
+# becomes the compartment's own copy, unless compartment-paths says what
+# it is (e.g., ro for your shared setup, or shared), or it's the
+# workspace or the dossier. So a path
+# a pack grants that we've never heard of (e.g., after an update) is
+# never shared between compartments; at worst the harness misses what's
+# there. In the allowlist view, every other grant is bound in, read-only
+# or not, as nono says (a missing one is skipped, as nono skips it).
+while read -r access type path; do
+  case "$path" in '' | /dev | /dev/* | /proc | /proc/* | /run | /run/* | /tmp | /tmp/*) continue ;; esac
+  under "$path" "$root" && continue
+  under "$path" "$dossier" && continue
+  if [ "$access" != read ] && { under "$root" "$path" || under "$dossier" "$path"; }; then
+    echo "compart-enter: nono's $nono_profile lets agents write $path, which holds the workspace or its dossier, so not starting." >&2
+    exit 1
+  fi
+  is_covered "$path" && continue
+  if [ "$access" != read ] && [ "$type" = directory ]; then
+    private_copy "$path"
+    set -- "$@" --bind "$src" "$path"
+  elif [ "$view" = allowlist ] && [ "$access" = read ]; then
+    set -- "$@" --ro-bind-try "$path" "$path"
+  elif [ "$view" = allowlist ]; then
+    set -- "$@" --bind-try "$path" "$path"
+  fi
+done << EOF
+$grants
+EOF
+# The workspace, and its dossier's inbox and outbox (for the agent) and
+# logs (for nono itself, which writes its log there before it sandboxes
+# the agent; nono grants the agent none of it). We bind directories, not
+# files: compart renames the log to rotate it, and a bind (like nono's
+# grants) follows the object, not the name.
+for keep in "$root" "$dossier/inbox" "$dossier/outbox" "$dossier/logs"; do
+  set -- "$@" --bind "$keep" "$keep"
+done
+# The display's socket directory (after XDG_RUNTIME_DIR, which it's in).
+# Read-only, so agents can't replace the socket; connecting to it works
+# anyway. A directory, not the socket, since a new weston launcher makes
+# a new socket.
+[ -z "$display_dir" ] || set -- "$@" --ro-bind "$display_dir" "$display_dir"
+# The workspace's nono-profile.json, for nono (see --nono-extra).
+[ -z "$nono_extra" ] || set -- "$@" --ro-bind "$nono_extra" "$nono_extra"
+# glibc tries nscd's socket on every user or group lookup, then reads
+# /etc/passwd itself. That socket doesn't exist, and nono reports each
+# connect it blocks, so every session would end with a useless warning.
+# So here it's a socket nothing listens on (nono insists that a socket
+# it allows is one), made once in the dossier, out of agents' reach. A
+# connect is refused at once, and no real nscd is ever behind it, since
+# this /run is ours.
+# We make it from inside its directory, since a socket's path may be at
+# most 108 bytes, and a dossier's can be longer.
+nolisten="$comp/no-listener.sock"
+if ! "$dry_run" && [ ! -S "$nolisten" ]; then
+  rm -f "$nolisten"
+  (cd "$comp" && python3 -I -c 'import socket; socket.socket(socket.AF_UNIX).bind("no-listener.sock")')
+fi
+set -- "$@" --ro-bind "$nolisten" /run/nscd/socket
+# glibc tries SSSD's socket too, for a name /etc/passwd doesn't have
+# (Ubuntu's nsswitch.conf lists sss), e.g., when Chromium starts, so it
+# gets the same stand-in. Only in the allowlist view, whose / is ours;
+# in the full view, /var/lib is the VM's, where we can't add it.
+[ "$view" != allowlist ] || set -- "$@" --ro-bind "$nolisten" /var/lib/sss/pipes/nss
+# Chromium and Electron apps (e.g., goose's) try the system D-Bus, many
+# times; that's the same stand-in too. /run is ours in either view, so
+# the VM's real system bus is never behind it.
+set -- "$@" --ro-bind "$nolisten" /run/dbus/system_bus_socket
+# Every key of ours is listed in /proc/keys (and counted in
+# /proc/key-users), so a key's name could carry data between
+# compartments. Each also gets its own session keyring (see
+# new-session-keyring, which bwrap runs, since pasta's AppArmor profile
+# won't run it from where we install it; we bind it in, since no
+# profile need grant it). A --ro-bind is nodev, so /dev/null wouldn't
+# open there; writes to it are discarded anyway.
+set -- "$@" --dev-bind /dev/null /proc/keys --dev-bind /dev/null /proc/key-users \
+  --ro-bind "$keyring" "$keyring"
+# The compartment's temp directory is the directory's .tmp (on disk,
+# not in RAM), as /tmp and as TMPDIR. We always set TMPDIR: pasta's
+# AppArmor profile runs its command with "Ux", which has glibc drop
+# TMPDIR (among other variables) from the environment, and without it,
+# nono expands $TMPDIR (as in compart-claude) to /tmp (see
+# compartments.md).
+tmp="$here/.tmp"
+"$dry_run" || mkdir -p "$tmp"
+set -- "$@" --setenv TMPDIR "$tmp"
+# The namespace's resolver: an address pasta maps to the VM's own.
+# We bind over the file /etc/resolv.conf resolves to (on Ubuntu,
+# systemd-resolved's stub file).
+resolv="$(readlink -f /etc/resolv.conf)"
+set -- "$@" --ro-bind "$resolv_file" "$resolv"
+# tidy PATH: before we bind the ro PATH inside a private path, tidy
+# what's at PATH in the compartment's copy. A bind leaves an empty
+# placeholder there (bwrap makes one to mount over), which the harness
+# would see if PATH were later missing; and a symlink there would
+# send the bind elsewhere. So we remove a symlink, and an empty
+# placeholder of the wrong kind (a file where PATH is a directory, or
+# the reverse) or for a PATH that's gone. Anything else there is the
+# compartment's own (e.g., a file pi wrote while PATH was missing),
+# so we leave it.
+tidy() {
+  t_path=""
+  t_copy=""
+  while IFS="$tab" read -r p c; do
+    case "$1" in "$p"/*) [ "${#p}" -le "${#t_path}" ] || { t_path="$p"; t_copy="$c"; } ;; esac
+  done << EOF
+$privates
+EOF
+  [ -n "$t_path" ] || return 0
+  ph="$t_copy${1#"$t_path"}"
+  if [ -L "$ph" ]; then
+    rm -f "$ph"
+  elif [ -d "$ph" ]; then
+    [ -e "$1" ] && [ -d "$1" ] || rmdir "$ph" 2> /dev/null || :
+  elif [ -f "$ph" ] && [ ! -s "$ph" ]; then
+    [ -e "$1" ] && [ ! -d "$1" ] || rm -f "$ph"
+  fi
+}
+# compartment-paths, last, so its lines apply on top of the grants.
+while read -r kind path; do
+  case "$kind" in '' | '#'*) continue ;; esac
+  path="$(expand "$path")" || exit 1
+  [ -n "$path" ] || continue
+  case "$kind" in
+    private)
+      "$dry_run" || mkdir -p "$path"
+      private_copy "$path"
+      set -- "$@" --bind "$src" "$path"
+      ;;
+    ro)
+      "$dry_run" || tidy "$path"
+      [ -e "$path" ] || continue
+      set -- "$@" --ro-bind "$path" "$path"
+      ;;
+    tmpdir)
+      set -- "$@" --bind "$tmp" "$path"
+      ;;
+    shared)
+      # In the full view it's already there; in the allowlist view, we
+      # must bind it.
+      set -- "$@" --bind-try "$path" "$path"
+      ;;
+    *)
+      echo "compart-enter: $paths_file: bad kind: $kind" >&2
+      exit 1
+      ;;
+  esac
+done < "$paths_file"
+! "$tidy_only" || exit 0
+set -- "$@" --chdir "$here" -- "$keyring"
+i=0
+while [ "$i" -lt "$ncmd" ]; do
+  set -- "$@" "$1"
+  shift
+  i=$((i + 1))
+done
+
+# The address netns-resolv.conf names, and the VM's first IPv4
+# resolver (on Ubuntu, systemd-resolved's 127.0.0.53).
+dns_host="$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ { print $2; exit }' /etc/resolv.conf)"
+# Exposed ports listen on the VM's 127.0.0.1 only, and forward to the
+# namespace, so you (and other processes outside any compartment) can
+# reach the agent's servers. Other compartments can't: their 127.0.0.1
+# is their own, and only a --forward-port leads to the VM's.
+# --host-lo-to-ns-lo has pasta deliver these to the namespace's
+# loopback, where agents' servers usually listen; otherwise it sends
+# them to the namespace's public address, from the --map-host-loopback
+# address, and with that "none" it drops them.
+set -- pasta --config-net --quiet \
+  --tcp-ports "${expose:+127.0.0.1/}${expose:-none}" \
+  ${expose:+--host-lo-to-ns-lo} \
+  --udp-ports none --udp-ns none --tcp-ns "${forward:-none}" \
+  --map-host-loopback none --map-guest-addr none \
+  --dns-forward 169.254.53.53 ${dns_host:+--dns-host "$dns_host"} -- bwrap "$@"
+
+if "$dry_run"; then
+  echo "key: $key"
+  printf '%s\n' "$@"
+  exit 0
+fi
+export COMPART_KEY="$key"
+exec "$@"

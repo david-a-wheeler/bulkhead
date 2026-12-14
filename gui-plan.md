@@ -110,8 +110,8 @@ already runs the snap's Chromium, and its chromedriver, under nono. What it show
   `compartment-paths`.
 - Chromium reads `/sys/bus/pci` (through libpci, which exits the whole
   process if it can't), and needs `/etc/fonts` and `/snap`.
-  `bulkhead-claude` grants all three read-only; check the others
-  (e.g., `bulkhead-sh`) with `nono profile show`.
+  `compart-claude` grants all three read-only; check the others
+  (e.g., `compart-sh`) with `nono profile show`.
 
 ## A first experiment, when we pick this up
 
@@ -170,7 +170,7 @@ environment, set up once in shared code, should make them work.
 Programs such as Capybara and chromedriver bind port 0, i.e., they let
 the kernel pick a free port, and nono refuses that by default. We
 tested this on 2026-11-25 (nono 0.82.0, kernel 7.0, `nono run` with a
-profile extending `bulkhead-sh`, and a Python line that binds port 0
+profile extending `compart-sh`, and a Python line that binds port 0
 and connects to it):
 
 - One `--open-port` per port in `ip_local_port_range` (32768 to 60999)
@@ -191,7 +191,7 @@ compartment has its own network namespace, so they open only its own
 loopback; outside one (e.g., a bare `nono run`), they'd let the sandbox
 reach any of your own programs listening on an ephemeral port, so they
 belong only where `compart` adds them. So `compart` now adds the
-`bulkhead-loopback` profile to every launch (see `compartments.md`'s
+`compart-loopback` profile to every launch (see `compartments.md`'s
 "Ports"). Through `compart sh` (pasta, bwrap, and nono), the same test
 printed "ok, port 40221" (2026-11-25), so the profile's `listen_port:
 [0]` works as `--listen-port 0` does. It'd still help to ask nono for a
@@ -287,7 +287,7 @@ start them as siblings:
    `--block-net`, or bwrap with `--unshare-all`), with no program, and
    its socket in a dossier directory
    no agent can reach (e.g., `gui/`).
-2. Start the compartment as usual, with `bulkhead-compartment` binding
+2. Start the compartment as usual, with `compart-enter` binding
    just that socket into its runtime directory and setting
    `WAYLAND_DISPLAY` (and nono's socket mediation allowing it).
 3. Stop `cage` when the session ends.
@@ -432,7 +432,7 @@ is set.
   as before. `weston` logged "Detected an unmapped surface or view in
   the layer list, which should not occur" once, without visible effect.
 - **Not tested:** `weston` under nono. (goose desktop: see below.)
-- **Later (2026-11-25), with `bulkhead-display`:** copying and pasting
+- **Later (2026-11-25), with `compart-display`:** copying and pasting
   works between two programs in one compartment's `weston`, even when
   they're started by different `compart sh` sessions. The window kept
   the size we gave it (70% of the monitor) instead of GNOME maximizing
@@ -465,7 +465,7 @@ One `weston` per compartment, started by `compart`:
   `QT_QPA_PLATFORM=wayland`, and `ELECTRON_OZONE_PLATFORM_HINT=wayland`)
   and leave `DISPLAY` unset.
 
-Built as `bulkhead-display` (see `compartments.md`, "GUI programs").
+Built as `compart-display` (see `compartments.md`, "GUI programs").
 Instead of a file per session, the last session is the one that can
 take the dossier's `sessions.lock` exclusively, since each session
 holds it shared; so a session that crashed can't look alive. CI tests
@@ -499,7 +499,7 @@ grant the app's real state directories yet. What I found:
   session, since nono sets `NoNewPrivs`.
 - **With `--no-sandbox`, it works.** It started `goose serve --tls
   --platform desktop --enable-scheduler --host 127.0.0.1 --port PORT`
-  (a random port, which `bulkhead-loopback` allows), its health check
+  (a random port, which `compart-loopback` allows), its health check
   passed, and the window's page loaded ("React ready"). It ran until
   I stopped it, 44 seconds later.
 - **Its working directory** comes from `--dir DIR`, else the current
@@ -540,7 +540,7 @@ sandbox. So:
   `config.local.sh` removes it.
 - `compart goose-desktop` shares `compart goose`'s engine setup, and
   runs the app with `--no-sandbox` and `--dir` under
-  `bulkhead-goose-desktop` (`nolabs-ai/goose` plus `~/.config/Goose`,
+  `compart-goose-desktop` (`nolabs-ai/goose` plus `~/.config/Goose`,
   which `compartment-paths` makes the compartment's own). It stops if
   there's no display.
 - **First run (2026-11-25): no window.** weston started, but nothing
@@ -605,10 +605,10 @@ clipboard without keyboard focus. X can, at both ends:
   (`meta_x11_selection_handle_xfixes_selection_notify`,
   `src/x11/meta-x11-selection.c` at 50.1).
 
-So `bulkhead-display-copy` runs `xclip` on both, in its own bwrap
+So `compart-display-copy` runs `xclip` on both, in its own bwrap
 sandbox with only the two X servers. Copying is one way, which keeps
 what you copy elsewhere (e.g., a password) from the compartment. The
-human chose to turn it on by default, with `BULKHEAD_DISPLAY_COPY=no`
+human chose to turn it on by default, with `COMPART_DISPLAY_COPY=no`
 to opt out, knowing the compartment could replace their clipboard.
 I couldn't test it in a compartment (nono there refuses binding a
 socket, so Xwayland can't start); the human tests it on the desktop.
@@ -621,7 +621,7 @@ if the machine has a network address besides loopback. weston's
 bwrap has its own network namespace, with only `lo`, so Xwayland
 refuses everyone (Xvfb does the same with no network). weston has no
 option for Xwayland's arguments, but `[xwayland] path=` in
-`weston.ini` can name a wrapper, so bulkhead-display's adds `-ac`.
+`weston.ini` can name a wrapper, so compart-display's adds `-ac`.
 That's safe here: the socket's only way in is a directory only you
 can reach. Lesson: an X server in an isolated network namespace needs
 `-auth` or `-ac`. With that fix, the human confirmed (2026-11-27) that

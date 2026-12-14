@@ -78,7 +78,7 @@ You start an agent with `compart`, e.g., `compart claude`, `compart pi`, or
 `compart goose` (or its desktop app, `compart goose-desktop`), and run code an agent wrote with `compart sh` (e.g.,
 `compart sh make test`). Each launch nests these:
 
-1. **`anon-access`** strips your credentials and session handles from
+1. **`compart`** strips your credentials and session handles from
    the environment.
 2. **pasta** gives the compartment its own network namespace: its own
    loopback, and none of the VM's ports unless you list them.
@@ -101,7 +101,13 @@ read-write, so it can revise them). It can't reach the rest,
 such as its policy, the git settings you've approved, or nono's log.
 `compart` also watches for risky changes to the workspace's git
 settings (e.g., a planted filter that would run a program the next
-time *you* run git there), and asks you to approve them. See [compartments.md](compartments.md).
+time *you* run git there), and asks you to approve them. See [compart/compartments.md](compart/compartments.md).
+
+compart is meant to be useful to anyone, not just this setup, so it's
+in its own directory, [compart/](compart/README.md), which doesn't
+depend on the rest of bulkhead; bulkhead adds what it alone needs (its
+local engine's harnesses, and its secrets) through compart's site
+files, in `compart-site/`.
 
 ## Threat model
 
@@ -189,8 +195,9 @@ of the design isn't tied to those.
 - [FILES.md](FILES.md): what each file in this repository does.
 - [architecture.md](architecture.md): the host, VMs, and secrets
   server, and why.
-- [compartments.md](compartments.md): compartments, dossiers, and how
-  they're built and tested.
+- [compart/README.md](compart/README.md) and
+  [compart/compartments.md](compart/compartments.md): compartments,
+  dossiers, and how they're built and tested.
 - [local-ai-plan.md](local-ai-plan.md): the local inference engine's
   design and history.
 - [agent-network-plan.md](agent-network-plan.md): the agents' network

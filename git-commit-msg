@@ -1,8 +1,9 @@
 #!/bin/sh
 # Git commit-msg hook: rejects a commit message with AI-writing tells,
-# using check-prose-style --text. vm-setup.sh installs it in the global
-# core.hooksPath directory. To bypass it once, use
-# "git commit --no-verify".
+# using check-prose-style --text. vm-setup.sh installs it as compart's
+# site hook (/usr/local/etc/compart/git-hooks/commit-msg), which
+# compart's git-hook-passthrough runs for every repository before the
+# repository's own. To bypass it once, use "git commit --no-verify".
 
 set -eu
 
@@ -14,9 +15,3 @@ if ! sed '/^. -\{24\} >8 -\{24\}$/,$d' "$1" | git stripspace --strip-comments \
   echo "  git commit -e -F $1" >&2
   exit 1
 fi
-
-# A global core.hooksPath disables the repository's own hooks, so run
-# its commit-msg hook too, if it has one and you've approved it (see
-# git-hook-passthrough, which vm-setup.sh installs beside this file).
-export BULKHEAD_HOOK_NAME=commit-msg
-exec "$(dirname "$0")/passthrough" "$@"
