@@ -72,9 +72,9 @@ web:
   harder.
 
 A new workspace starts broad, or narrow under `~/sensitive`; you change
-it with `compart policy` (its `extends` lists `compart-broad` when
-it's broad). Either way, an agent may write
-(e.g., POST) only where the policy lists it, such as its model's API.
+it with `compart policy` (its `extends` lists `compart-read-most-sites`
+when it's broad). Either way, an agent may write (e.g., POST) only where
+the policy lists it, such as its model's API.
 
 You start an agent with `compart`, e.g., `compart claude`, `compart pi`, or
 `compart goose` (or its desktop app, `compart goose-desktop`), and run code an agent wrote with `compart sh` (e.g.,
