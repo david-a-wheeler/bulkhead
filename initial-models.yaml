@@ -72,7 +72,11 @@
 # them to each request: setParams for the model and all its variants,
 # then setParamsByID for one name. A key ending in "?" is a default,
 # set only when the request doesn't have it yet (from the client or an
-# earlier filter), so a client can still choose its own.
+# earlier filter), so a client can still choose its own. A key is a
+# path into the request's JSON (e.g., chat_template_kwargs.NAME sets one
+# template argument and keeps the rest), and a variant (below) may set
+# any of them, not just the reasoning effort (e.g., qwen3.8-27b's :pp1
+# and :nopreserve).
 #
 # Reasoning effort: each harness has its own effort control, and their
 # levels rarely match a model's (e.g., Qwen4's template fails on
@@ -151,16 +155,19 @@ models:
         top_p?: 0.95
         top_k?: 20
         min_p?: 0
-        # presence_penalty, left at the card's thinking-mode value of
-        # 0: it subtracts a flat amount from the logit of every token
-        # that appears anywhere in the context already (once, unlike
-        # frequency_penalty, which scales with the count). The card
-        # offers it (0-2) to suppress endless repetition, a real
-        # agentic failure mode, but a long coding conversation contains
-        # every identifier the code reuses, so a nonzero value taxes
-        # that legitimate reuse, and the card warns higher values can
-        # cause language mixing and a slight quality drop. Revisit if
-        # repetition loops show up.
+        # presence_penalty, left at the card's thinking-mode value of 0
+        # by default (see :pp1 below): it subtracts a flat amount from
+        # the logit of each token that appears in a recent window (once,
+        # unlike frequency_penalty, which scales with the count). In
+        # llama.cpp that window is just the last 64 tokens (its
+        # repeat_last_n, which bounds repeat_penalty too), starting with
+        # the prompt's end, not the whole context. So it doesn't tax an
+        # identifier because the conversation used it earlier; it taxes
+        # tokens repeated at short range, which code does constantly
+        # (newlines, indentation, brackets, a name used twice in a
+        # line). The card offers 0-2 to suppress endless repetition, a
+        # real agentic failure mode, and warns that higher values can
+        # cause language mixing and a slight quality drop.
         presence_penalty?: 0
         repeat_penalty?: 1.0
       setParamsByID:
@@ -175,6 +182,28 @@ models:
           temperature: 0.7
           top_p: 0.8
           presence_penalty: 1.5
+        # Two experiments against thinking loops (e.g., "let me
+        # reconsider" again and again); compare each with the plain name
+        # on the same task before making either a default.
+        # :pp1 sets presence_penalty to 1.0, a compromise: enough to
+        # discourage repeating itself, but below the 1.5 the card uses
+        # without thinking, to limit its effect on code (see above).
+        # When the model is confident, a penalty of 1 rarely changes its
+        # choice; it mostly tips close calls. A loop that repeats whole
+        # paragraphs is longer than the 64-token window, though, so the
+        # penalty sees only part of it; that's why it's an experiment.
+        "${MODEL_ID}:pp1":
+          presence_penalty: 1.0
+        # :nopreserve keeps thinking only from the last user message on
+        # (so still within the current run of tool calls), dropping it
+        # from earlier turns. llama-server keeps all of it by default
+        # and pi sends all of it back, so a long session accumulates
+        # every earlier thinking block, loops included, and the model
+        # may imitate what it sees there. preserve_reasoning is
+        # llama-server's generic name; it sets the template's own
+        # argument (preserve_thinking for Qwen).
+        "${MODEL_ID}:nopreserve":
+          chat_template_kwargs.preserve_reasoning: false
   flux2-klein-4b:
     # file: flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf 0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28 apache-2.0 https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf
     # file: flux2-klein-4b/Qwen3-4B-Q8_0.gguf eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d apache-2.0 https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
