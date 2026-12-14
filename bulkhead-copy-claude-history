@@ -35,10 +35,11 @@ fi
 # This also refuses a directory no agent may start in.
 comp="$(compart-workspace prepare)/state"
 # Same layout as compart-enter's "private ~/.claude".
-dst="$comp/$(printf '%s' "${HOME#/}/.claude" | tr '/' '%')/projects/$name"
+claude="$comp/$(printf '%s' "${HOME#/}/.claude" | tr '/' '%')"
+dst="$claude/projects/$name"
 
 mkdir -p "$dst"
-chmod 700 "$comp/$(printf '%s' "${HOME#/}/.claude" | tr '/' '%')"
+chmod 700 "$claude"
 
 # File names here are Claude's (UUIDs, memory names), not arbitrary,
 # but read them line by line anyway so spaces would work.

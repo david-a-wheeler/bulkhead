@@ -55,6 +55,23 @@ engine_setup() {
   export INFER_API_KEY INFER_MODELS
 }
 
+# engine_write FILE JQFILE: rewrite FILE from $engine_models with
+# JQFILE, if that changes it, keeping the old one as FILE.bak. So a
+# change on the Mac (see manage-models.sh there) reaches the harness the
+# next time you start it.
+engine_write() {
+  mkdir -p "$(dirname "$1")"
+  ew_new="$(mktemp "$1.XXXXXX")"
+  printf '%s' "$engine_models" | jq -f "$2" > "$ew_new" || { rm -f "$ew_new"; exit 1; }
+  if cmp -s "$ew_new" "$1"; then
+    rm -f "$ew_new"
+    return
+  fi
+  [ ! -f "$1" ] || cp "$1" "$1.bak"
+  chmod 644 "$ew_new"
+  mv "$ew_new" "$1"
+}
+
 # engine_note MODEL: if the engine hasn't loaded MODEL yet (for a
 # variant, the model it's a variant of), say so, since then the first
 # reply waits while the Mac loads it. Says nothing if the engine doesn't
@@ -81,7 +98,9 @@ engine_note() {
 # needs no keyring (a compartment has none).
 engine_goose() {
   engine_setup
-  engine_goose_provider
+  # goose's model picker lists what the engine serves. That directory
+  # is your shared goose setup, which compartments see read-only.
+  engine_write "$HOME/.config/goose/custom_providers/llama_swap.json" "$bulkhead_lib/goose-llama-swap.jq"
   engine_goose_user_model="${GOOSE_MODEL:-}"
   GOOSE_MODEL="${GOOSE_MODEL:-$engine_default}"
   [ -n "$GOOSE_MODEL" ] ||
@@ -130,24 +149,5 @@ engine_goose() {
     [ -d "$engine_goose_dir" ] || mkdir -m 700 "$engine_goose_dir"
     (set -C && printf '%s\n' "# Written by compart goose, which sets the rest in goose's environment." \
       "GOOSE_PROVIDER: llama_swap" "GOOSE_MODEL: $(jq -n --arg m "$GOOSE_MODEL" '$m')" > "$engine_goose_dir/config.yaml") || :
-  fi
-}
-
-# engine_goose_provider: rewrite goose's llama_swap provider
-# (~/.config/goose/custom_providers/llama_swap.json, by
-# goose-llama-swap.jq) from $engine_models, if that changed, so goose's
-# model picker lists what the engine serves. That directory is your
-# shared goose setup, which compartments see read-only.
-engine_goose_provider() {
-  egp_dir="$HOME/.config/goose/custom_providers"
-  mkdir -p "$egp_dir"
-  egp_new="$(mktemp "$egp_dir/.llama_swap.json.XXXXXX")"
-  printf '%s' "$engine_models" | jq -f "$bulkhead_lib/goose-llama-swap.jq" > "$egp_new" ||
-    { rm -f "$egp_new"; exit 1; }
-  if cmp -s "$egp_new" "$egp_dir/llama_swap.json"; then
-    rm -f "$egp_new"
-  else
-    chmod 644 "$egp_new"
-    mv "$egp_new" "$egp_dir/llama_swap.json"
   fi
 }

@@ -18,21 +18,7 @@ engine_need_file "$bulkhead_lib/pi-models.jq" "$bulkhead_lib/pi-next-steps.js" "
   die "pi isn't installed on this VM; run ./vm-setup.sh."
 engine_setup
 
-# Rewrite pi's list of models (~/.pi/agent/models.json, by pi-models.jq)
-# from the engine's, if that changed, keeping the old one as
-# models.json.bak. So a change on the Mac (see manage-models.sh there)
-# reaches pi the next time you start it.
-pi_agent_dir="$HOME/.pi/agent"
-mkdir -p "$pi_agent_dir"
-pi_new="$(mktemp "$pi_agent_dir/models.json.XXXXXX")"
-printf '%s' "$engine_models" | jq -f "$bulkhead_lib/pi-models.jq" > "$pi_new" ||
-  { rm -f "$pi_new"; exit 1; }
-if cmp -s "$pi_new" "$pi_agent_dir/models.json"; then
-  rm -f "$pi_new"
-else
-  [ ! -f "$pi_agent_dir/models.json" ] || cp "$pi_agent_dir/models.json" "$pi_agent_dir/models.json.bak"
-  mv "$pi_new" "$pi_agent_dir/models.json"
-fi
+engine_write "$HOME/.pi/agent/models.json" "$bulkhead_lib/pi-models.jq"
 
 # A later --model (in "$@") overrides this. pi refuses --provider
 # without --model, so with no default you must give one.
