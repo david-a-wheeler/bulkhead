@@ -177,12 +177,10 @@ echo "== Installing bulkhead's commands =="
 # secrets-client asks the Mac's secrets server for a secret (see
 # secrets-client.template.py); vm-git-helper, heroku-session, and
 # gh-session use it. claude-unsandboxed is the last resort when nono
-# won't run. noclaude and nopi are old names for compart claude and
-# compart pi, and bulkhead-copy-claude-history is transitional.
+# won't run.
 install_rendered secrets-client.template.py /usr/local/bin/secrets-client 755 SECRETS_SERVER_PORT
 sudo install -m 755 "$SCRIPT_DIR/vm-git-helper" "$SCRIPT_DIR/heroku-session" "$SCRIPT_DIR/gh-session" \
-  "$SCRIPT_DIR/claude-unsandboxed" "$SCRIPT_DIR/noclaude" "$SCRIPT_DIR/nopi" \
-  "$SCRIPT_DIR/bulkhead-copy-claude-history" /usr/local/bin/
+  "$SCRIPT_DIR/claude-unsandboxed" /usr/local/bin/
 sudo install -m 755 "$SCRIPT_DIR/check-prose-style.sh" /usr/local/bin/check-prose-style
 # git's credential helper for each GIT_SECRETS host: git picks the one
 # for a remote by its URL. An absolute path, since git takes a bare name
@@ -195,29 +193,9 @@ echo "== Configuring git niceties =="
 configure_git_niceties
 
 echo "== Installing compart (runs AI harnesses in compartments; see compart/README.md) =="
-# TRANSITIONAL: remove (with bulkhead-migrate) once every VM has run
-# this. Before compart was its own directory, bulkhead installed its
-# parts itself, under other names; this removes them, and moves your
-# state to compart's names.
-"$SCRIPT_DIR/bulkhead-migrate"
 # compart is its own project, cloned into compart/ (see COMPART_URL in
 # config.sh).
 [ -d "$SCRIPT_DIR/compart/.git" ] || git clone "$COMPART_URL" "$SCRIPT_DIR/compart"
-for f in anon-access compart bulkhead-compartment bulkhead-workspace bulkhead-git-check \
-  bulkhead-snapshot bulkhead-grant-check bulkhead-display bulkhead-display-copy \
-  bulkhead-compartment-info bulkhead-workspace-prepare bulkhead-workspace-nono-args \
-  bulkhead-workspace-ports; do
-  if [ -f "/usr/local/bin/$f" ] && [ ! -L "/usr/local/bin/$f" ]; then
-    sudo rm -f "/usr/local/bin/$f"
-  fi
-done
-for f in compartment-paths workspace-forbidden netns-resolv.conf git-config-entries.awk \
-  git-config-risks snapshot-feed.py new-session-keyring git-hooks; do
-  [ ! -e "/usr/local/libexec/bulkhead/$f" ] || sudo rm -rf "/usr/local/libexec/bulkhead/$f"
-done
-if [ "$(git config --global --get core.hooksPath || :)" = /usr/local/libexec/bulkhead/git-hooks ]; then
-  git config --global --unset core.hooksPath
-fi
 # After configure_git_niceties and the credential helpers above, since
 # compart's git safety settings pin their values as they are now.
 "$SCRIPT_DIR/compart/install.sh"

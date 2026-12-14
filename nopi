@@ -1,3 +1,0 @@
-#!/bin/sh
-# nopi: the old name for "compart pi".
-exec compart pi "$@"

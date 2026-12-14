@@ -57,7 +57,7 @@ else
 fi
 
 # Plain scripts: no @@VAR@@ templating, safe to check as-is.
-PLAIN_SCRIPTS="config.sh common.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed noclaude nopi bulkhead-migrate my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh bulkhead-copy-claude-history"
+PLAIN_SCRIPTS="config.sh common.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
 
 step "shellcheck (plain scripts)"
 # shellcheck disable=SC2086
@@ -132,7 +132,7 @@ render_template infer.template.sb "$tmp/infer.sb" \
 step "compart (compart/ci.sh)"
 compart/ci.sh || failed "$step_name"
 
-step "bulkhead's additions to compart (compart-site, bulkhead-migrate, and more)"
+step "bulkhead's additions to compart (compart-site and more)"
 # A fake HOME with a workspace. It can't be in TMPDIR when that's in a
 # dossier or /tmp, since workspace-forbidden refuses both (see
 # compart/ci.sh).
@@ -186,71 +186,6 @@ for p in $(jq -r '.filesystem // {} | to_entries[] | select(.key != "deny" and .
     "${p%/}"/*) failed "a nono profile grants $p, which holds claude-unsandboxed's login" ;;
   esac
 done
-
-# TRANSITIONAL (remove with it): bulkhead-copy-claude-history copies
-# a project's history in, without overwriting, into the compartment's
-# private ~/.claude.
-mkdir -p "$fh/projects/p6"
-hist="$fh/.claude/projects/$(printf '%s' "$fhp/projects/p6" | sed 's/[^A-Za-z0-9]/-/g')"
-mkdir -p "$hist/memory"
-echo old > "$hist/s1.jsonl"
-echo mem > "$hist/memory/MEMORY.md"
-copyhist() {
-  (cd "$fh/projects/p6" && wsenv "$SCRIPT_DIR/bulkhead-copy-claude-history")
-}
-copyhist > /dev/null 2>&1 || failed "bulkhead-copy-claude-history ran"
-claude_src="$fhp/projects/p6.dossier/state/$(printf '%s' "${fh#/}/.claude" | tr '/' '%')"
-[ "$(cat "$claude_src/projects/${hist##*/}/memory/MEMORY.md" 2> /dev/null)" = mem ] ||
-  failed "bulkhead-copy-claude-history copied memory"
-echo new > "$claude_src/projects/${hist##*/}/s1.jsonl"
-copyhist > /dev/null 2>&1
-[ "$(cat "$claude_src/projects/${hist##*/}/s1.jsonl")" = new ] ||
-  failed "bulkhead-copy-claude-history overwrote a file"
-
-# TRANSITIONAL (remove with it): bulkhead-migrate moves the older
-# layouts, and then has nothing left to do.
-mh="$wst/mhome"
-ms="$mh/.local/state/bulkhead"
-mkdir -p "$ms/dossiers/dir%x/state" "$ms/claude-credentials" "$mh/.config/bulkhead" \
-  "$mh/.config/nono/profiles" "$mh/.config/environment.d"
-mhp="$(cd "$mh" && pwd -P)"
-: > "$mh/.config/bulkhead/approved-git-hooks"
-: > "$mh/.config/nono/profiles/bulkhead-sh.json"
-: > "$mh/.config/nono/profiles/bulkhead-goose-desktop.json"
-: > "$mh/.config/environment.d/50-bulkhead-git-safety.conf"
-# A registered workspace's old dossier beside it.
-mkdir -p "$mh/old/sub.dossier/state" "$mh/old/sub"
-echo "$mhp/old/sub" > "$mh/old/sub.dossier/workspace"
-printf '%s\n' "$mhp/old/sub" > "$ms/workspaces"
-# An old .bulkhead we made, and old logs; and one git tracks.
-mkdir -p "$mh/projects/p4/.bulkhead/home%x%.claude" "$mh/projects/p4.dossier/state" "$mh/projects/p4.dossier/logs" "$ms/logs/projects-p4"
-echo "$mhp/projects/p4" > "$mh/projects/p4.dossier/workspace"
-echo '*' > "$mh/projects/p4/.bulkhead/.gitignore"
-echo t > "$mh/projects/p4/.bulkhead/home%x%.claude/t"
-echo l > "$ms/logs/projects-p4/nono.log"
-mkdir -p "$mh/projects/p5/.bulkhead" "$mh/projects/p5.dossier/state"
-echo "$mhp/projects/p5" > "$mh/projects/p5.dossier/workspace"
-echo '*' > "$mh/projects/p5/.bulkhead/.gitignore"
-: > "$mh/projects/p5/.bulkhead/x"
-git -C "$mh/projects/p5" init -q && git -C "$mh/projects/p5" add -f .bulkhead/x
-migrate() { env -u COMPART_KEY -u NONO_CAP_FILE -u XDG_CONFIG_HOME HOME="$mh" ./bulkhead-migrate 2>&1; }
-out="$(migrate)" || failed "bulkhead-migrate: $out"
-mc="$mhp/.local/state/compart"
-[ -d "$mc/dossiers/dir%x/state" ] && [ -d "$mc/claude-credentials" ] && [ ! -e "$ms/dossiers" ] ||
-  failed "bulkhead-migrate moved the dossiers and Claude's login"
-[ -f "$mh/.config/compart/approved-git-hooks" ] || failed "bulkhead-migrate moved the approved hooks"
-[ ! -e "$mh/.config/nono/profiles/bulkhead-sh.json" ] && [ -e "$mh/.config/nono/profiles/bulkhead-goose-desktop.json" ] ||
-  failed "bulkhead-migrate removed only the old profiles"
-[ ! -e "$mh/.config/environment.d/50-bulkhead-git-safety.conf" ] || failed "bulkhead-migrate removed the old git safety settings"
-[ -d "$mc/dossiers/dir$(printf '%s' "$mhp/old/sub" | tr '/' '%')/state" ] && [ ! -e "$mh/old/sub.dossier" ] &&
-  [ ! -e "$ms/workspaces" ] || failed "bulkhead-migrate moved a registered workspace's dossier"
-[ "$(cat "$mh/projects/p4.dossier/state/home%x%.claude/t" 2> /dev/null)" = t ] && [ ! -e "$mh/projects/p4/.bulkhead" ] ||
-  failed "bulkhead-migrate moved .bulkhead into the dossier"
-[ "$(cat "$mh/projects/p4.dossier/logs/nono.log" 2> /dev/null)" = l ] || failed "bulkhead-migrate moved the old logs"
-[ -z "$(ls -A "$mh/projects/p5.dossier/state")" ] || failed "bulkhead-migrate moved a tracked .bulkhead"
-case "$out" in *"WARNING: $mhp/projects/p5/.bulkhead"*) ;; *) failed "bulkhead-migrate warned about a tracked .bulkhead: $out" ;; esac
-rm -rf "$mh/projects/p5/.bulkhead"
-out="$(migrate)" && [ -z "$out" ] || failed "bulkhead-migrate, again, said: $out"
 
 step "infer-models (compart pi and compart goose use it)"
 # compart pi and compart goose open the engine's port from what infer-models --url prints.

@@ -1,3 +1,0 @@
-#!/bin/sh
-# noclaude: the old name for "compart claude".
-exec compart claude "$@"

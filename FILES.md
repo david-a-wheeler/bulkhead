@@ -186,17 +186,6 @@ What each file in this repository does. For what bulkhead is, see
     harness's environment, and goose's `llama_swap` setup.
   - `git-commit-msg` (in this directory, not `compart-site/`) becomes
     its `git-hooks/commit-msg`.
-- `bulkhead-copy-claude-history`: copies a project's Claude Code
-  history (transcripts and auto-memory) from the real `~/.claude` into
-  its compartment, without overwriting, so `--resume` and memory carry
-  over. Run it once per project, outside any compartment. Transitional:
-  it goes away once your old projects have their history.
-- `bulkhead-migrate`: moves your state from where older versions of
-  bulkhead kept it to where compart keeps it, and removes what compart
-  replaced. `vm-setup.sh` runs it before installing compart.
-  Transitional: it goes away once every VM has run it.
-- `noclaude` and `nopi`: the old names for `compart claude` and
-  `compart pi`, kept as shims.
 - `infer-models.template.sh`: installed as `infer-models`, which asks
   the Mac's engine (through the tunnel) what models it serves now, and
   prints them in a form any client can use: each model's name, context
