@@ -93,7 +93,7 @@ You start an agent with `compart`, e.g., `compart claude`, `compart pi`, or
    agent never sees your real Claude login, and Unix socket mediation.
 
 Each compartment's state, policy, and logs live in its *dossier*,
-beside the workspace (e.g., `~/projects/NAME.dossier`). An agent
+outside the workspace (`compart dossier` prints where). An agent
 reaches only the parts it needs, and only in the way each needs: its
 harness's private state (e.g., its own `~/.claude`), files you give it
 (`inbox/`, read-only), and files it leaves for you (`outbox/`,

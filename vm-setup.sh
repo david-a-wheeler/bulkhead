@@ -196,6 +196,32 @@ echo "== Installing compart (runs AI harnesses in compartments; see compart/READ
 # compart is its own project, cloned into compart/ (see COMPART_URL in
 # config.sh).
 [ -d "$SCRIPT_DIR/compart/.git" ] || git clone "$COMPART_URL" "$SCRIPT_DIR/compart"
+# TRANSITIONAL: remove once every VM has run this. compart keeps every
+# dossier in ~/.local/state/compart/dossiers now, named by its
+# workspace's path; move each older one (beside its workspace, or named
+# dir%PATH) there, unless a session is running in it.
+dossiers="$HOME/.local/state/compart/dossiers"
+for d in "$HOME"/projects/*.dossier "$HOME"/sensitive/*.dossier "$dossiers"/dir%*; do
+  [ -d "$d" ] && [ ! -L "$d" ] || continue
+  case "$d" in
+    *.dossier) ws="${d%.dossier}" ;;
+    *) ws="$(cat "$d/workspace" 2> /dev/null || :)" ;;
+  esac
+  if [ ! -d "$ws" ]; then
+    echo "WARNING: $d's workspace ${ws:-(unrecorded)} is gone, so I left it; delete it, or move it by hand." >&2
+    continue
+  fi
+  to="$("$SCRIPT_DIR/compart/bin/compart-workspace" dossier "$ws")" || continue
+  if [ -e "$to" ] || ! flock -n "$d/logs/sessions.lock" true; then
+    echo "WARNING: didn't move $d to $to, which exists, or whose session is running; look them over." >&2
+    continue
+  fi
+  mkdir -p "$(dirname "$dossiers")"
+  [ -d "$dossiers" ] || mkdir -m 700 "$dossiers"
+  mv "$d" "$to"
+  (cd "$ws" && pwd -P) > "$to/workspace"
+  echo "Moved $d to $to."
+done
 # After configure_git_niceties and the credential helpers above, since
 # compart's git safety settings pin their values as they are now.
 "$SCRIPT_DIR/compart/install.sh"

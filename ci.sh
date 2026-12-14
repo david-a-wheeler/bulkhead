@@ -137,7 +137,7 @@ step "bulkhead's additions to compart (compart-site and more)"
 # dossier or /tmp, since workspace-forbidden refuses both (see
 # compart/ci.sh).
 case "$TMPDIR" in
-  *.dossier/* | /tmp/*)
+  */.local/state/compart/dossiers/* | /tmp/*)
     if [ -z "${COMPART_KEY:-}${NONO_CAP_FILE:-}" ] && [ "${TMPDIR#/tmp/}" = "$TMPDIR" ]; then
       wsbase="$HOME/.local/state/compart/ci.sh"
     else
@@ -156,6 +156,9 @@ trap 'report_on_exit; report_clean "${tmp:?}" "${wst:?}"' EXIT
 fh="$wst/home"
 mkdir -p "$fh/projects/p1" "$fh/.claude" "$wst/site"
 fhp="$(cd "$fh" && pwd -P)"
+# compart asks before it makes a dossier, and these tests have no
+# terminal, so make p1's now.
+(cd "$fh/projects/p1" && env -u XDG_CONFIG_HOME HOME="$fh" "$SCRIPT_DIR/compart/bin/compart-workspace" prepare --yes > /dev/null 2>&1)
 wsenv() {
   env -u CLAUDE_CONFIG_DIR -u COMPART_KEY -u NONO_CAP_FILE -u XDG_STATE_HOME -u XDG_CONFIG_HOME \
     -u NONO_LOG_FILE -u WAYLAND_DISPLAY HOME="$fh" PATH="$SCRIPT_DIR/compart/bin:$PATH" "$@"
