@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+# Temporary files, by convention.
+,*
+# Where ci.sh keeps its scratch workspaces when it has no dossier.
+.tmp/

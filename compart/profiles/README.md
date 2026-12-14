@@ -62,6 +62,12 @@ rule. Record here any known exposure we can't avoid.
   (`~/.cargo/credentials.toml`). So don't run `cargo login` where
   agents run; publish from somewhere else, or pass the token for one
   command in `CARGO_REGISTRY_TOKEN`.
+
+  Known exposure: every profile reads `~/.gitconfig`, so git works as
+  you've set it up. Some people keep tokens there (e.g., in
+  `http.extraheader`, or a URL with a password in `url.*.insteadOf`).
+  Keep them in a credential helper's store instead, which no profile
+  grants.
 - `compart-broad.json`: GET and HEAD to every host under every TLD (one
   `*.<tld>` entry each), which `compart` adds to every launch outside
   `~/sensitive`, since most work isn't sensitive. `../update-broad-profile.sh`

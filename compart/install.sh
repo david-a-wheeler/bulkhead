@@ -27,6 +27,10 @@ dest=/usr/local/lib/compart
 for c in nono bwrap pasta jq git python3 flock weston; do
   command -v "$c" > /dev/null || echo "install.sh: WARNING: no $c; compart needs it (see README.md)." >&2
 done
+# compart relies on details of nono that change (see README.md).
+nono_version="$(nono --version 2> /dev/null | awk '{ print $2 }')" || :
+[ -z "$nono_version" ] || [ "$(printf '0.83\n%s\n' "$nono_version" | sort -V | head -n 1)" = 0.83 ] ||
+  echo "install.sh: WARNING: compart needs nono 0.83 or later, not $nono_version." >&2
 
 # nono's profiles. A profile you've changed since (it's newer, and
 # differs) stays, with a warning. The first time we replace one of
