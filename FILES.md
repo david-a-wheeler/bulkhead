@@ -153,7 +153,9 @@ What each file in this repository does. For what bulkhead is, see
   names for `secrets-client`'s two current recurring callers. Add another
   one the same way for a new recurring secret; a once-off use can just
   call `secrets-client NAME ...` directly.
-- `compart/`: compart, which runs each AI harness (or any command) in
+- `compart/`: a clone of compart (its own project, at `COMPART_URL` in
+  `config.sh`; bulkhead's git ignores it, and `vm-setup.sh` clones it
+  if it's missing), which runs each AI harness (or any command) in
   its workspace's compartment, under nono, bwrap, and pasta, with each
   workspace's dossier, and the git checks and snapshots around each
   session. It's meant for anyone, so it mustn't depend on the rest of

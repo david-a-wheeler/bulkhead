@@ -69,6 +69,12 @@ GOOSE_PIN=""
 # goose-desktop), from the same release as the CLI: "yes" or "no" (which
 # removes it). It's about 490 MB installed, since it bundles Electron.
 GOOSE_DESKTOP="yes"
+# compart, which runs each agent in its workspace's compartment, is its
+# own project. bulkhead uses a clone of it in compart/ (which bulkhead's
+# git ignores); vm-setup.sh clones it from here if it's missing, but
+# never updates it: pull in compart/ yourself, after you've reviewed
+# what's new, since vm-setup.sh installs it with sudo.
+COMPART_URL="https://github.com/david-a-wheeler/compart.git"
 
 # Port the local AI engine (llama-swap) listens on, on the Mac's
 # 127.0.0.1. A VM's SSH reverse tunnel forwards the same port on the VM's

@@ -78,7 +78,9 @@ harness's wrapper or config:
 
 ## Keep compart free of bulkhead
 
-`compart/` is meant for anyone, so nothing in it may depend on the
+`compart/` is a clone of compart, its own project, with its own git
+repository: commit a change to it there (`cd compart`), separately
+from bulkhead's. It's meant for anyone, so nothing in it may depend on the
 rest of bulkhead (the Mac, the local engine, the secrets server,
 `vm-setup.sh`, or `~/.config/bulkhead`); `compart/ci.sh` checks for
 the obvious cases. bulkhead adds what it alone needs through compart's

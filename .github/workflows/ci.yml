@@ -9,5 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Clone compart (its own project; see COMPART_URL in config.sh)
+        run: git clone --depth 1 https://github.com/david-a-wheeler/compart.git compart
       - name: Run ci.sh
         run: ./ci.sh

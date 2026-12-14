@@ -285,6 +285,9 @@ echo "== Installing compart (runs AI harnesses in compartments; see compart/READ
 # parts itself, under other names; this removes them, and moves your
 # state to compart's names.
 "$SCRIPT_DIR/bulkhead-migrate"
+# compart is its own project, cloned into compart/ (see COMPART_URL in
+# config.sh).
+[ -d "$SCRIPT_DIR/compart/.git" ] || git clone "$COMPART_URL" "$SCRIPT_DIR/compart"
 for f in anon-access compart bulkhead-compartment bulkhead-workspace bulkhead-git-check \
   bulkhead-snapshot bulkhead-grant-check bulkhead-display bulkhead-display-copy \
   bulkhead-compartment-info bulkhead-workspace-prepare bulkhead-workspace-nono-args \

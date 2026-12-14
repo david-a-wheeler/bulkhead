@@ -14,6 +14,8 @@ cd "$SCRIPT_DIR"
 # scratch git configs the tests below make.
 unset GIT_CONFIG_COUNT
 
+[ -f "$SCRIPT_DIR/compart/tests/report.sh" ] ||
+  { echo "ci.sh: no compart/; clone it there (see COMPART_URL in config.sh)." >&2; exit 1; }
 # shellcheck source=compart/tests/report.sh
 . "$SCRIPT_DIR/compart/tests/report.sh"
 report_begin ci.sh "$SCRIPT_DIR"
