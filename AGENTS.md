@@ -152,4 +152,7 @@ in compart, to `compart/ci.sh`'s `SCRIPTS`).
   file (e.g., `CLAUDE.md`). Where a harness doesn't read `AGENTS.md`,
   give it a pointer (e.g., `claude-CLAUDE.md` imports
   `~/.agents/AGENTS.md`), so there's one copy to keep right.
+- bulkhead and compart (in `compart/`) are early prototypes, so
+  commit to `main` in each, not a branch, unless the human asks for
+  one.
 - Don't push. The human decides what's ready to share.
