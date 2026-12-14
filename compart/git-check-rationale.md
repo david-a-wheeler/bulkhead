@@ -75,13 +75,14 @@ your full access.
   keys, and keys we don't know). A new git version could add a key that runs a program; when
   you learn of one, add it to `git-config-risks`.
 
-## What isn't even recorded
+## What isn't recorded
 
-Repositories below a directory named `.tmp` aren't searched for at
-all. That's where a compartment puts its `/tmp`, so tools (and our own
-tests) leave scratch repositories there, often with risky settings.
-To run git in one, you'd have to go into it on purpose, so they'd only
-bury a warning that matters.
+We search the whole workspace for repositories. We once skipped any
+below a directory named `.tmp`, where a compartment's `/tmp` used to
+be, since tools leave scratch repositories there. But a compartment's
+`/tmp` is now in its dossier (see `design.md`), and a skipped
+directory is a place an agent could hide a repository you might later
+run git in.
 
 Some keys change often for harmless reasons, so `git-config-entries.awk`
 skips them:

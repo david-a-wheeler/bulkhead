@@ -591,7 +591,7 @@ fi
 # checked the same way. Its .deb links /usr/bin/goose to the app and
 # has a setuid-root chrome-sandbox, so we don't install the package:
 # we unpack just the app, without that helper (no nono session could
-# use it anyway; see gui-plan.md), into its own directory. So the CLI
+# use it anyway; see compart/history/gui-plan.md), into its own directory. So the CLI
 # above stays as it is. The app runs its bundled copy of the CLI, the
 # same file as the one above, which tells us its version.
 desktop_dir=/usr/local/lib/goose-desktop

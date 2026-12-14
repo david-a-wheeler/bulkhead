@@ -200,9 +200,10 @@ of the design isn't tied to those.
   dossiers, and how they're built and tested.
 - [local-ai-plan.md](local-ai-plan.md): the local inference engine's
   design and history.
-- [agent-network-plan.md](agent-network-plan.md): the agents' network
-  policy.
+- [compart/design.md](compart/design.md): compart's design decisions,
+  and why; its `history/` holds the design notes they came from (e.g.,
+  the network policy's and the threat model's).
 - [goose.md](goose.md): goose's own security checks, and why ours are
   stronger.
-- [git-check-rationale.md](git-check-rationale.md): which git setting
+- [compart/git-check-rationale.md](compart/git-check-rationale.md): which git setting
   changes need your approval, and why.

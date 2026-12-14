@@ -680,13 +680,13 @@ flock -s 9
 [ -z "$display" ] || WAYLAND_DISPLAY="$desktop_wayland" DISPLAY="$desktop_x" XAUTHORITY="$desktop_xauth" \
   "$bin/compart-display" start ||
   echo "compart: continuing without a display (see above)." >&2
-# A per-directory temp and cache directory, not the shared /tmp and
-# ~/.cache, so a tool run in one directory (e.g., pip or npm) can't read
-# or poison another's. npm ignores XDG_CACHE_HOME, so we tell it too.
-# Only the session gets these: we never use files in the workspace,
-# which its agents control.
+# A per-directory cache directory, not the shared ~/.cache, so a tool
+# run in one directory (e.g., pip or npm) can't read or poison
+# another's. npm ignores XDG_CACHE_HOME, so we tell it too. Only the
+# session gets these: we never use files in the workspace, which its
+# agents control. (compart-enter gives the session its own /tmp.)
 status=0
-env TMPDIR="$PWD/.tmp" XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
+env XDG_CACHE_HOME="$PWD/.cache" npm_config_cache="$PWD/.cache/npm" \
   "$bin/compart-enter" "$@" 9>&- || status=$?
 exec 9>&-
 trap - INT QUIT

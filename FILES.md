@@ -58,8 +58,8 @@ What each file in this repository does. For what bulkhead is, see
 - `openshell.md`: what OpenShell (a CNCF agent sandbox) can and can't
   do, and its pros and cons compared with nono for bulkhead.
 - `research.md`: summaries of outside research on running local AI
-  securely, lessons we aren't using yet, and a survey of other AI
-  agent sandboxes.
+  securely, and lessons we aren't using yet. Its survey of other AI
+  agent sandboxes is in `compart/other-sandboxes.md`.
 - `infer-check.sh`: run on the Mac to check that the engine really
   serves each model (a few tokens, or one image to look at), showing
   why when one fails.
@@ -159,8 +159,9 @@ What each file in this repository does. For what bulkhead is, see
   session. It's meant for anyone, so it mustn't depend on the rest of
   bulkhead (`compart/ci.sh` checks); bulkhead adds to it through its
   site files (`compart-site/`, below). See `compart/README.md`, which
-  lists its files, and `compart/compartments.md`, which says what a
-  compartment does and how it's built. `vm-setup.sh` runs its
+  lists its files; `compart/compartments.md`, which says what a
+  compartment does and how it's built; and `compart/design.md`, which
+  records its design decisions and why. `vm-setup.sh` runs its
   `install.sh`. To have its `tests/compartment-test.sh` check our
   goose-desktop's profile too, run it with
   `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-desktop`.
@@ -239,7 +240,7 @@ What each file in this repository does. For what bulkhead is, see
   `/usr/local/lib/goose-desktop`, from the same release as the CLI and
   checked the same way, unless `GOOSE_DESKTOP` in `config.sh` isn't
   `yes`. It runs with `--no-sandbox`, since Chromium's own sandbox
-  can't start in a compartment (see `gui-plan.md`). You choose the
+  can't start in a compartment (see `compart/history/gui-plan.md`). You choose the
   provider and model in the app; a new compartment starts with
   `llama_swap` and the engine's default model. Since goose 1.60.1 lists
   a provider's models only after you check its connection in its
@@ -273,21 +274,11 @@ What each file in this repository does. For what bulkhead is, see
 - `INSTALL.md`: how to set up the Mac and its VMs, and keep them up to
   date.
 - `FILES.md`: this file.
-- `agent-network-plan.md`: the shared network policy's design, test
-  results, and rollout steps.
 - `goose.md`: what goose's own security checks do, why ours are
   stronger, and how goose fits in a compartment.
-- `gui-plan.md`: why GUIs (e.g., a browser) don't work in a
-  compartment yet, what a display would expose, and the options, with
-  a first experiment (VNC) to try.
-- `snapshot-plan.md`: the design of `compart-snapshot` (what it
-  saves, when, how, and how long), and what it doesn't cover.
-- `threat-model.md`: a draft rethinking of compartments' threat model:
-  realistic security requirements (hard, soft, and deliberately not
-  required) and many ways to meet each.
 - `archive/`: plans that are done, kept for their reasoning and
-  lessons (e.g., `workspace-dossier-plan.md`, and
-  `vm-memory-reclaim.md` on why VMs can't give a Mac RAM back).
+  lessons (e.g., `vm-memory-reclaim.md` on why VMs can't give a Mac RAM
+  back). compart's design notes are in `compart/history/`.
 - `nftables.template.conf`: VM egress firewall ruleset.
 - `vm-bash-aliases-block.sh`: the managed block installed into each VM's
   `~/.bash_aliases`: editor and `BULKHEAD_AUTH_SESSION` (none inside a

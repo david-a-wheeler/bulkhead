@@ -6,7 +6,7 @@
 # The profile allows GET and HEAD to every host under every TLD, which
 # is how we say "the whole web, read-only": nono 0.82 refuses even GET
 # when "*" has endpoint rules, but accepts "*.<tld>" with them. See
-# agent-network-plan.md ("Broad by default").
+# history/agent-network-plan.md ("Broad by default").
 #
 # Usage: ./update-broad-profile.sh [TLD-LIST-FILE]
 # With no file, it fetches IANA's current list.

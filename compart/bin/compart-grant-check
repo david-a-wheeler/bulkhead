@@ -50,7 +50,8 @@ for profile in "$@"; do
   writable="$(printf '%s' "$manifest" |
     jq -r '.filesystem.grants[] | select(.access != "read" and .type != "directory") | .path')"
   while IFS= read -r p; do
-    case "$p" in '' | /dev/* | /proc/*) continue ;; esac
+    # Each compartment's own (see compart-enter).
+    case "$p" in '' | /dev/* | /proc/* | /tmp | /tmp/*) continue ;; esac
     case "$p/" in "$here"/*) continue ;; esac
     is_covered "$p" || uncovered="$uncovered  $profile: $p
 "

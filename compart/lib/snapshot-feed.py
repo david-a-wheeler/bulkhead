@@ -3,7 +3,7 @@
 
 Usage: snapshot-feed.py ROOT STORE REF MESSAGE_FILE CACHE_IN CACHE_OUT
 
-compart-snapshot runs this outside every sandbox; see snapshot-plan.md.
+compart-snapshot runs this outside every sandbox; see history/snapshot-plan.md.
 stdin is "git ls-files -s -z" from the workspace's repository: the paths
 to save. We read each file as it is in ROOT now (not its index entry),
 and feed "git fast-import" (run in the store) a root commit at REF,

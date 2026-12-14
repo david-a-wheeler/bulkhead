@@ -8,8 +8,6 @@
 #   ro       the real path, read-only (skipped if it doesn't exist), so
 #            your shared setup applies everywhere but no compartment can
 #            change it for the others
-#   tmpdir   the current directory's .tmp, which is also TMPDIR, so
-#            tools that ignore TMPDIR use it too, on disk, not in RAM
 #   shared   nothing: every compartment shares it, on purpose (this
 #            records that for compart-grant-check)
 #
@@ -18,11 +16,9 @@
 # compart-grant-check warns about each path a nono profile we use lets
 # agents write that isn't here.
 
-tmpdir /tmp
-
-# /run is each compartment's own and empty (see compart-enter),
-# so a socket an agent may use must be listed here. Speech
-# (speech-dispatcher): agents can say things aloud.
+# /tmp, /dev, and /run are each compartment's own, always (see
+# compart-enter). /run is empty, so a socket an agent may use must be
+# listed here. Speech (speech-dispatcher): agents can say things aloud.
 ro $XDG_RUNTIME_DIR/speech-dispatcher/speechd.sock
 
 # Caches. compart points XDG_CACHE_HOME into the workspace, but

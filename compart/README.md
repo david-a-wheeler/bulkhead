@@ -138,5 +138,8 @@ Put your site's own files in `/usr/local/etc/compart`
   (outside any sandbox), and `agent-network-test.sh` checks the network
   policy.
 - `compartments.md`: what a compartment does, how to use it, and how
-  it's built. `git-check-rationale.md`: why the git check asks about
-  some changes and not others.
+  it's built. `design.md`: the design decisions, and why (read it
+  before you change one). `git-check-rationale.md`: why the git check
+  asks about some changes and not others. `other-sandboxes.md`: other
+  AI agent sandboxes, compared. `history/`: the design notes these
+  came from, as written.

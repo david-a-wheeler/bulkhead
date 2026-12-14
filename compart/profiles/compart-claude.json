@@ -1,7 +1,7 @@
 {
   "meta": {
     "name": "compart-claude",
-    "description": "nolabs-ai/claude, plus any method on the hosts only Claude Code needs, per-directory temp files, shared credentials (phantom tokens only; nono keeps the real ones), and no telemetry or other nonessential traffic (the network policy refuses it anyway) (see agent-network-plan.md and compart-enter)"
+    "description": "nolabs-ai/claude, plus any method on the hosts only Claude Code needs, the compartment's own temp files, shared credentials (phantom tokens only; nono keeps the real ones), and no telemetry or other nonessential traffic (the network policy refuses it anyway) (see profiles/README.md and compart-enter)"
   },
   "extends": "nolabs-ai/claude",
   "filesystem": {

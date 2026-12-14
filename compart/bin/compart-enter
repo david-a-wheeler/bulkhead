@@ -360,15 +360,16 @@ set -- "$@" --ro-bind "$nolisten" /run/dbus/system_bus_socket
 # open there; writes to it are discarded anyway.
 set -- "$@" --dev-bind /dev/null /proc/keys --dev-bind /dev/null /proc/key-users \
   --ro-bind "$keyring" "$keyring"
-# The compartment's temp directory is the directory's .tmp (on disk,
-# not in RAM), as /tmp and as TMPDIR. We always set TMPDIR: pasta's
-# AppArmor profile runs its command with "Ux", which has glibc drop
-# TMPDIR (among other variables) from the environment, and without it,
-# nono expands $TMPDIR (as in compart-claude) to /tmp (see
-# compartments.md).
-tmp="$here/.tmp"
-"$dry_run" || mkdir -p "$tmp"
-set -- "$@" --setenv TMPDIR "$tmp"
+# Its own /tmp, on disk (not in RAM), kept in the dossier, where no
+# agent can reach it, and its TMPDIR. Never in the workspace: bwrap
+# follows symlinks when it mounts, outside every sandbox, so an agent
+# could replace a workspace directory with a link to, e.g., its own
+# policy, and get that mounted as /tmp next time (see design.md). We
+# always set TMPDIR: pasta's AppArmor profile runs its command with
+# "Ux", which has glibc drop TMPDIR (among other variables) from the
+# environment.
+private_copy /tmp
+set -- "$@" --bind "$src" /tmp --setenv TMPDIR /tmp
 # The namespace's resolver: an address pasta maps to the VM's own.
 # We bind over the file /etc/resolv.conf resolves to (on Ubuntu,
 # systemd-resolved's stub file).
@@ -416,9 +417,6 @@ while read -r kind path; do
       "$dry_run" || tidy "$path"
       [ -e "$path" ] || continue
       set -- "$@" --ro-bind "$path" "$path"
-      ;;
-    tmpdir)
-      set -- "$@" --bind "$tmp" "$path"
       ;;
     shared)
       # In the full view it's already there; in the allowlist view, we

@@ -161,8 +161,7 @@ is cheap insurance against surprise commands, not a boundary:
 - **Approved repository settings.** Pins can't cover keys whose names
   a repository picks, so `compart` runs `compart-git-check` before
   each session and again when it ends. It records, for each `.git`
-  (directory or file) anywhere in the workspace (except below a `.tmp`,
-  a compartment's `/tmp`), where git keeps the
+  (directory or file) anywhere in the workspace, where git keeps the
   repository (so a planted `.git` file or `.git/commondir` shows), its
   local and worktree config as git reads it (`git config --list
   --show-scope --includes`, so included files count), and each hook's
@@ -277,7 +276,7 @@ refuses, before anything else):
   It lists `~/projects` and `~/sensitive` themselves, `~/.*` (e.g.,
   `~/.ssh` and `~/.config`), any dossier, and `/tmp`, `/var/tmp`,
   `/dev/shm`, and everything in them, where another user could plant
-  files (e.g., a workspace's `.tmp`) before you.
+  files before you.
 - `~` and every directory above it (in code; it's not one pattern).
 
 `compart-workspace prepare` also refuses a workspace you can't write,
@@ -805,7 +804,7 @@ at most once a week.
 It doesn't cover untracked files, history (commits that were never
 pushed and got garbage-collected), tracked paths below a symlink, or
 damage done during a session, since the newest snapshot is from its
-start. `snapshot-plan.md` has the design and why.
+start. `history/snapshot-plan.md` has the design and why.
 
 ## How it's built
 
@@ -912,8 +911,9 @@ dossier's `env` variables, and, with `approvals` set to `none`, the
 harness's own way of not asking (see "Workspace policy"). Last, it
 removes the usual credentials from the environment (e.g.,
 `SSH_AUTH_SOCK` and `GH_TOKEN`), runs your site's `env.sh`, which may
-set and remove more, and gives the session its own `TMPDIR` and
-caches, in the current directory's `.tmp` and `.cache`.
+set and remove more, and gives the session its own caches, in the
+current directory's `.cache`. (`compart-enter` gives it its own
+`/tmp`, which is also its `TMPDIR`.)
 
 ### pasta: the network namespace
 
@@ -972,9 +972,9 @@ pasta's own AppArmor profile runs its command unconfined (`Ux`), so
 bwrap still runs under its usual profile. But the capital `U` also
 scrubs the environment: glibc drops its "unsecure" variables, such as
 `TMPDIR`, `TZDIR`, `LOCPATH`, and the `LD_*` and `MALLOC_*` debugging
-knobs. Without `TMPDIR`, nono expands `$TMPDIR` in `compart-claude` to
-`/tmp`, and Claude Code refuses `/tmp/claude-UID`. So bwrap sets
-`TMPDIR` again. We let the rest go: they're rarely set, and a sandbox
+knobs. So bwrap sets `TMPDIR` again (to `/tmp`, the compartment's
+own), since nono expands `$TMPDIR` in the profiles (e.g.,
+`compart-claude`). We let the rest go: they're rarely set, and a sandbox
 is better off without the loader's debugging knobs. If one of them
 turns out to matter, have bwrap set it too. pasta passes through the
 terminal, the rest of the environment, and the exit status. Each run
@@ -1000,9 +1000,9 @@ A compartment sees one of two views of the filesystem (TRANSITIONAL;
   `logs/`), and what we provide (our own `/proc`, `/dev`, `/run`, and
   `/tmp`, and the symlinks in `/`, `/etc`, and `/var`, which hold only
   their targets' names). A grant inside `/dev`, `/proc`, `/run`, or
-  `/tmp` means only what `compartment-paths` says, since those are the
-  compartment's own (`linux-host-compat` grants all of `/run`, for
-  one). Anything else (an unknown socket, another workspace, `~/.ssh`)
+  `/tmp` means only the compartment's own (plus, in `/run`, what
+  `compartment-paths` lists), never the VM's (`linux-host-compat`
+  grants all of `/run`, for one). Anything else (an unknown socket, another workspace, `~/.ssh`)
   isn't there at all, so we needn't find each thing to hide.
   `tests/compartment-test.sh` checks, under each harness's profile,
   that what nono doesn't grant is absent and what it grants is present.
@@ -1026,14 +1026,17 @@ over the paths `compartment-paths` lists, each as one of these kinds:
 - `private`: the compartment's own copy, from `DOSSIER/state/` (named
   by the path with `/` as `%`), created empty the first time. E.g.,
   `~/.cache`, `~/.claude`, `~/.local/state/claude`,
-  `$XDG_RUNTIME_DIR/cc-socks`, and `~/.pi/agent`.
+  `$XDG_RUNTIME_DIR/cc-socks`, and `~/.pi/agent`. `/tmp` is always
+  one, in code, not in `compartment-paths`, since a shared `/tmp` must
+  never come back (e.g., if someone deletes a line). It's on disk,
+  not in RAM, and it's also the compartment's `TMPDIR`. It's in the
+  dossier, not the workspace, since an agent could make a workspace
+  directory a symlink (see `design.md`).
 - `ro`: the real path, read-only, so shared setup applies everywhere
   but no compartment can change it. E.g., `~/.agents`, `~/.pi`,
   `~/.claude/CLAUDE.md`,
   `settings.json`, `keybindings.json`, `agents`, `commands`, `hooks`,
   `skills`, and `plugins`.
-- `tmpdir`: `/tmp` becomes the current directory's `.tmp` (on disk),
-  which is also the compartment's `TMPDIR`.
 - `shared`: nothing; it records a path every compartment shares on
   purpose (Claude's login, in `~/.local/state/compart/claude-credentials`).
 
@@ -1370,7 +1373,8 @@ grants nono's token store.
 real compartments; run it by hand in a VM, outside any sandbox (bwrap
 can't run inside nono). It checks the file isolation, the inbox and
 outbox, that an agent can't see or reach the VM's loopback services,
-that a compartment keeps your uid and `TMPDIR`, that names resolve in
+that a compartment keeps your uid and `TMPDIR`, that a symlink an
+agent plants can't become its `/tmp`, that names resolve in
 the compartment, that a forwarded port works and an unforwarded one
 doesn't, that you can reach an exposed port and another compartment
 can't, that an agent reaches an allowed site through nono's proxy,

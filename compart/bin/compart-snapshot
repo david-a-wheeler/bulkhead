@@ -31,7 +31,7 @@
 # a root commit, refs/snapshots/TIME (UTC). snapshot-feed.py writes it
 # with git fast-import, from the files themselves, so no repository's
 # filters or attributes apply. We always keep the newest 3, and prune
-# others once they're 30 days old. snapshot-plan.md says why.
+# others once they're 30 days old. history/snapshot-plan.md says why.
 set -eu
 
 bin="$(dirname "$(readlink -f "$0")")"

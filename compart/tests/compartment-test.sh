@@ -23,7 +23,7 @@ marker=",compartment-test-$$"
 . "$repo/tests/report.sh"
 report_begin compartment-test.sh "$repo"
 # Our own files, outside every compartment (report_begin made it, in
-# the dossier); run_in sets each compartment's TMPDIR to its own .tmp.
+# the dossier).
 scratch="$TMPDIR"
 cleanup() {
   report_on_exit
@@ -37,11 +37,9 @@ done
 trap cleanup EXIT
 mkdir -p "$a" "$b"
 # A compartment sees no other workspace, and this repo is one, so each
-# gets its own copy of lib/, which holds the helper bwrap runs inside (in
-# .tmp, which the workspace's own files check ignores).
+# gets its own copy of lib/, which holds the helper bwrap runs inside.
 for d in "$a" "$b"; do
-  mkdir -p "$d/.tmp"
-  cp -R "$repo/lib" "$d/.tmp/,lib"
+  cp -R "$repo/lib" "$d/,lib"
 done
 
 fails=0
@@ -57,7 +55,7 @@ check() {
 }
 # run_in DIR COMMAND [COMPART-ENTER-OPTION...]: run a shell
 # command in DIR's compartment, as compart would (prepare the
-# workspace, then a TMPDIR in DIR). As compart does, the compartment is
+# workspace first). As compart does, the compartment is
 # built for the nono profile the command runs (its "--profile NAME"),
 # or pi's if it runs none. Set COMPART_VIEW=full to test the old view
 # (TRANSITIONAL).
@@ -68,8 +66,8 @@ run_in() {
   prof=nolabs-ai/pi
   case "$c" in *"--profile "*) prof="${c#*--profile }"; prof="${prof%% *}" ;; esac
   set -- --nono-profile "$prof" "$@"
-  (cd "$d" && export COMPART_LIB_DIR="$d/.tmp/,lib" TMPDIR="$d/.tmp" &&
-    mkdir -p "$TMPDIR" && "$repo/bin/compart-workspace" prepare > /dev/null 2>&1 &&
+  (cd "$d" && export COMPART_LIB_DIR="$d/,lib" &&
+    "$repo/bin/compart-workspace" prepare > /dev/null 2>&1 &&
     "$repo/bin/compart-enter" "$@" sh -c "$c")
 }
 
@@ -99,8 +97,14 @@ check "nono passes on the exit status" "$r" 7
 run_in "$a" "echo a > /tmp/$marker && echo a > ~/.claude/$marker && echo a > \$XDG_RUNTIME_DIR/cc-socks/$marker && echo a > ~/.cache/$marker"
 r=$(run_in "$a" "cat /tmp/$marker ~/.claude/$marker 2>/dev/null | tr -d '\n'")
 check "a compartment's /tmp and ~/.claude persist" "$r" aa
-r=$(cat "$a/.tmp/$marker" 2>/dev/null)
-check "a compartment's /tmp is its TMPDIR" "$r" a
+r=$(cat "$a.dossier/state/tmp/$marker" 2>/dev/null)
+check "a compartment's /tmp is in its dossier" "$r" a
+# An agent can make the workspace's .tmp (where /tmp once was) a
+# symlink to, e.g., its own policy; that must not become /tmp.
+ln -s "$a.dossier/policy" "$a/.tmp"
+r=$(run_in "$a" "[ -e /tmp/approvals ] && echo policy || echo own")
+check "a symlinked .tmp in the workspace doesn't become /tmp" "$r" own
+rm "$a/.tmp"
 for f in "/tmp/$marker" "\$HOME/.claude/$marker" "\$XDG_RUNTIME_DIR/cc-socks/$marker" "\$HOME/.cache/$marker"; do
   r=$(run_in "$b" "[ -e $f ] && echo seen || echo unseen")
   check "another compartment can't see $f" "$r" unseen
@@ -238,7 +242,7 @@ wait "$holder" || :
 rm -f "$a/,compartment-sweep.py" "$b/,compartment-sweep.py"
 r=$(run_in "$a" "echo \"\$COMPART_KEY\"")
 check "COMPART_KEY is set" "$r" "projects-,compartment-test-a"
-r=$(git -C "$a" init -q && git -C "$a" status --porcelain | grep -v '^?? .tmp/$' || :)
+r=$(git -C "$a" init -q && git -C "$a" status --porcelain | grep -v '^?? ,lib/$' || :)
 check "the workspace holds no harness state" "$r" ""
 r=$([ -d "$a.dossier/state" ] && [ -d "$a.dossier/logs" ] && echo made || echo missing)
 check "the workspace's dossier is beside it" "$r" made
@@ -284,7 +288,7 @@ check "an agent can't use loopback ports not in local-ports" "$r" refused
 r=$(run_in "$a" "id -u")
 check "a compartment keeps your uid (not pasta's root)" "$r" "$(id -u)"
 r=$(run_in "$a" "echo \"\$TMPDIR\"")
-check "a compartment keeps TMPDIR (pasta drops it)" "$r" "$a/.tmp"
+check "a compartment keeps TMPDIR (pasta drops it)" "$r" /tmp
 if python3 "$a/,net-probe.py" see22 | grep -qx ok; then
   r=$(run_in "$a" "python3 ,net-probe.py see22")
   check "a compartment can't see the VM's sshd listening" "$r" refused

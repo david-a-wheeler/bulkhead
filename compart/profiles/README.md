@@ -81,7 +81,7 @@ rule. Record here any known exposure we can't avoid.
   plus only Claude Code's own hosts (its API and login), since other
   harnesses don't need them. It also undoes the pack's shared `TMPDIR`
   (`~/.claude/tmp/claude-$UID`), so Claude's temp files go in the
-  session's per-directory one (which also keeps `nono why --self`
+  compartment's own `/tmp` (which also keeps `nono why --self`
   working). It sets `DISABLE_TELEMETRY` and
   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, since the network policy
   refuses that traffic anyway and each refusal fills nono's log. Its

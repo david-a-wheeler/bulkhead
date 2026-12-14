@@ -265,11 +265,16 @@ printf '%s\n' "$out" | tr '\n' '|' | grep -qF -- "|--unshare-uts|--hostname|c-p1
 mkdir -p "$fh/projects/,My_Long.Project"
 compart_dry "$fh/projects/,My_Long.Project" | tr '\n' '|' | grep -qF -- "|--hostname|c-My-Long|" ||
   failed "compartment hostname of a long name"
-# /tmp and TMPDIR are the directory's .tmp, whatever TMPDIR was.
+# /tmp is the compartment's own, in its dossier, and so is TMPDIR,
+# whatever TMPDIR was; nothing in the workspace (which its agent
+# controls, e.g., a .tmp that's a symlink) is mounted at /tmp.
+ln -s "$fh/projects/p1.dossier/policy" "$fh/projects/p1/sub/.tmp"
 (cd "$fh/projects/p1/sub" && TMPDIR="$fh" wsenv "$SCRIPT_DIR/bin/compart-enter" --dry-run cmd) |
   tr '\n' '|' > "$tmp/dry"
-grep -qF -- "|--setenv|TMPDIR|$fhp/projects/p1/sub/.tmp|" "$tmp/dry" || failed "compartment TMPDIR is .tmp"
-grep -qF -- "|--bind|$fhp/projects/p1/sub/.tmp|/tmp|" "$tmp/dry" || failed "compartment /tmp is .tmp"
+grep -qF -- "|--setenv|TMPDIR|/tmp|" "$tmp/dry" || failed "compartment TMPDIR is /tmp"
+grep -qF -- "|--bind|$fhp/projects/p1.dossier/state/tmp|/tmp|" "$tmp/dry" || failed "compartment /tmp is in the dossier"
+grep -qF -- ".tmp|" "$tmp/dry" && failed "compartment mounts something from a .tmp"
+rm "$fh/projects/p1/sub/.tmp"
 printf '%s\n' "$out" | grep -qx "$fhp/projects/p1.dossier/state/.*%.claude" ||
   failed "compartment private ~/.claude"
 printf '%s\n' "$out" | grep -qx -- '--ro-bind' || failed "compartment read-only CLAUDE.md"
@@ -483,15 +488,15 @@ done
 cp "$wst/env" "$d1/policy/env"
 # Your credentials don't reach the session; your site's env.sh runs
 # after they're removed, and may set and remove more; and the session's
-# TMPDIR and caches are the directory's own.
+# caches are the directory's own.
 mkdir -p "$wst/sbin"
-printf '#!/bin/sh\nprintf "%%s|" "S=${SSH_AUTH_SOCK-unset}" "G=${GH_TOKEN-unset}" "M=${MINE-unset}" "X=${SITE_X-unset}" "T=$TMPDIR" "C=$XDG_CACHE_HOME"\n' > "$wst/sbin/stub-enter"
+printf '#!/bin/sh\nprintf "%%s|" "S=${SSH_AUTH_SOCK-unset}" "G=${GH_TOKEN-unset}" "M=${MINE-unset}" "X=${SITE_X-unset}" "C=$XDG_CACHE_HOME"\n' > "$wst/sbin/stub-enter"
 chmod 755 "$wst/sbin/stub-enter"
 sargs() { (cd "$fh/projects/p1" && wsenv PATH="$wst/sbin:$PATH" SSH_AUTH_SOCK=/s GH_TOKEN=g MINE=m "$cbin/compart" claude 2> /dev/null); }
-[ "$(sargs)" = "S=unset|G=unset|M=m|X=unset|T=$fh/projects/p1/.tmp|C=$fh/projects/p1/.cache|" ] ||
+[ "$(sargs)" = "S=unset|G=unset|M=m|X=unset|C=$fh/projects/p1/.cache|" ] ||
   failed "compart: credentials and site env: $(sargs)"
 printf 'SITE_X=x\nexport SITE_X\nunset MINE\n' > "$wst/site/env.sh"
-[ "$(sargs)" = "S=unset|G=unset|M=unset|X=x|T=$fh/projects/p1/.tmp|C=$fh/projects/p1/.cache|" ] ||
+[ "$(sargs)" = "S=unset|G=unset|M=unset|X=x|C=$fh/projects/p1/.cache|" ] ||
   failed "compart: site env.sh: $(sargs)"
 rm "$wst/site/env.sh"
 # A site's harness replaces compart's, or adds one; a name can't reach
@@ -684,12 +689,12 @@ gcheck --yes > /dev/null
 git init -q "$g/sub/inner"
 printf '#!/bin/sh\n' > "$g/.git/hooks/pre-commit"
 out="$(gcheck)" && [ -z "$out" ] || failed "git check: spoke of a new repository and hook: $out"
-# A repository below a .tmp (a compartment's /tmp) isn't searched for,
-# however risky: you'd have to go into it to run git there.
+# A repository below a .tmp is searched for too (a compartment's /tmp
+# isn't there anymore, and an agent could hide a repository there).
 git init -q "$g/sub/.tmp/scratch"
 git -C "$g/sub/.tmp/scratch" config alias.st '!true'
-out="$(gcheck)" && [ -z "$out" ] || failed "git check: spoke of a repository in .tmp: $out"
-grep -q scratch "$gapproved" && failed "git check: recorded a repository in .tmp"
+out="$(gcheck)" && failed "git check: missed a risky repository in .tmp"
+gcheck --yes > /dev/null
 git -C "$g" config remote.other.mirror true
 out="$(gcheck)" && failed "git check: accepted a mirroring remote"
 printf '%s\n' "$out" | grep -qF 'RISKY:     . config remote.other.mirror=true' || failed "git check: showed a mirroring remote"
@@ -1084,9 +1089,10 @@ tests/test_git_safety_env.sh || failed "$step_name"
 step "compart stands on its own"
 # compart is for anyone, so nothing here may depend on (or mention) the
 # project it came from, or one site's setup; that goes in a site's
-# files (see harnesses/README).
+# files (see harnesses/README). history/ is exempt: it's the design
+# notes from when compart was part of that project, as written.
 # The pattern is split, so it doesn't match itself.
-if grep -r -n -I -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-desktop|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
+if grep -r -n -I --exclude-dir=history -E 'bulk''head|BULK''HEAD|vm''-setup|secrets''-client|infer''-|the M''ac\b|host''-setup|config''\.sh|anon''-access|goose''-desktop|vm''-speech|goose''\.md\b' . > "$tmp/outside"; then
   cat "$tmp/outside" >&2
   failed "these lines are about one site, not compart"
 fi

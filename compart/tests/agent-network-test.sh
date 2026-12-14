@@ -1,7 +1,7 @@
 #!/bin/sh
 # agent-network-test.sh: check the shared network policy (the "network"
-# section of compart/profiles/default.json; see agent-network-plan.md) from
-# inside a harness's nono sandbox. Run it by hand in a VM, not in CI: it
+# section of profiles/default.json; see history/agent-network-plan.md)
+# from inside a harness's nono sandbox. Run it by hand in a VM, not in CI: it
 # needs nono and the network. It only reads public data; the writes it
 # tries carry no credentials, and nono should refuse them before they
 # leave the VM.
