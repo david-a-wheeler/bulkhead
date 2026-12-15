@@ -17,7 +17,7 @@
 # the system one there first if you don't have your own, since yours
 # replaces it). speech-dispatcher runs as a systemd user service started
 # by its socket, outside any nono sandbox; agents under nono reach that
-# socket through compart/profiles/default.json's grant. Under nono, spd-say
+# socket through compart/profiles/compart.json's grant. Under nono, spd-say
 # works but spd-say -w (wait until spoken) doesn't: it needs a semaphore
 # in /dev/shm, which nono rightly denies. To add another
 # output module later (e.g., the Mac's AI voices), write its .conf here

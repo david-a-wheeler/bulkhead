@@ -182,8 +182,8 @@ NFTABLES_ALLOWED_TCP_PORTS="22 80 443"
 # others). One of these, nolabs-ai/claude, is what compart claude runs under.
 # Filesystem access every pack should have beyond what its own profile
 # grants (toolchain dirs, etc.) isn't configured here: edit
-# compart/profiles/default.json instead, since every pack below extends
-# nono's "default" profile, which is what that file becomes on install.
+# compart/profiles/compart.json instead, the profile compart adds to
+# every launch.
 NONO_AGENT_PROFILES="nolabs-ai/claude nolabs-ai/goose nolabs-ai/pi"
 
 # Piper voices (local neural text-to-speech) that vm-piper-install.sh

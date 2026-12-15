@@ -63,9 +63,9 @@ and more to come), and each must get the same protections without
 redoing the work. So put policy in one shared place, not in one
 harness's wrapper or config:
 
-- Sandbox policy (files, network, DNS) goes in nono's shared `default`
-  profile (`compart/profiles/default.json`), which every harness pack
-  extends.
+- Sandbox policy (files, network, DNS) goes in compart's shared nono
+  profile (`compart/profiles/compart.json`), which compart adds to
+  every launch.
 - Launch behavior goes in shared code: `compart`'s, after it runs the
   harness's file (the workspace's nono options, stripping credentials,
   per-directory temp and caches), or `compart-enter` (the per-project

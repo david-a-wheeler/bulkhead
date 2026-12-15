@@ -168,7 +168,7 @@ fi
 
 echo "== Speech: Piper as speech-dispatcher's default voice =="
 # A local neural voice for spd-say and everything else that uses
-# speech-dispatcher, including agents under nono (compart/profiles/default.json
+# speech-dispatcher, including agents under nono (compart/profiles/compart.json
 # grants its socket). Both run as you, without sudo; see each script.
 "$SCRIPT_DIR/vm-piper-install.sh"
 "$SCRIPT_DIR/vm-speech-setup.sh"
