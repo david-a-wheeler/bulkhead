@@ -153,7 +153,7 @@ What each file in this repository does. For what bulkhead is, see
   names for `secrets-client`'s two current recurring callers. Add another
   one the same way for a new recurring secret; a once-off use can just
   call `secrets-client NAME ...` directly.
-- `compart/`: a clone of compart (its own project, at `COMPART_URL` in
+- `compart/`: a clone of Compart (its own project, at `COMPART_URL` in
   `config.sh`; bulkhead's git ignores it, and `vm-setup.sh` clones it
   if it's missing), which runs each AI harness (or any command) in
   its workspace's compartment, under nono, bwrap, and pasta, with each
@@ -168,11 +168,11 @@ What each file in this repository does. For what bulkhead is, see
   `install.sh`. To have its `tests/compartment-test.sh` check our
   goose-desktop's profile too, run it with
   `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-desktop`.
-- `compart-site/`: bulkhead's site files for compart, which
+- `compart-site/`: bulkhead's site files for Compart, which
   `vm-setup.sh` installs in `/usr/local/etc/compart` (see
   `compart/harnesses/README.md`):
   - `harnesses/pi`, `harnesses/goose`, and `harnesses/goose-desktop`
-    replace compart's own pi and goose (and add goose's desktop app)
+    replace Compart's own pi and goose (and add goose's desktop app)
     with ones that use the Mac's local AI engine, sharing
     `engine.sh` (below).
   - `env.sh` gives `gh` a token that can only read public data
@@ -180,7 +180,7 @@ What each file in this repository does. For what bulkhead is, see
     `GH_PUBLIC_TOKEN!`; see `host-secrets.sh`'s trailing-`!`
     no-confirmation naming convention), since `gh` refuses to run at
     all without some token, even for public data. It also removes
-    `BULKHEAD_AUTH_SESSION` and `HEROKU_API_KEY`, which compart doesn't
+    `BULKHEAD_AUTH_SESSION` and `HEROKU_API_KEY`, which Compart doesn't
     know about.
   - `engine.sh`: what the engine's harnesses share: reaching the engine
     through this VM's tunnel (`infer-models`), with its API key in the
@@ -225,7 +225,7 @@ What each file in this repository does. For what bulkhead is, see
   goose's desktop app instead, set up the same way, in the
   compartment's own display, under `bulkhead-goose-desktop`
   (`nono-goose-desktop-profile.json`: `nolabs-ai/goose`, plus the app's
-  own state in `~/.config/Goose`, which compart makes each
+  own state in `~/.config/Goose`, which Compart makes each
   compartment's own). Its own copy of goose shares the compartment's
   `~/.config/goose` with `compart goose`, so both see the same settings
   and sessions there. `vm-setup.sh` installs it in
@@ -272,7 +272,7 @@ What each file in this repository does. For what bulkhead is, see
   stronger, and how goose fits in a compartment.
 - `archive/`: plans that are done, kept for their reasoning and
   lessons (e.g., `vm-memory-reclaim.md` on why VMs can't give a Mac RAM
-  back). compart's design notes are in `compart/history/`.
+  back). Compart's design notes are in `compart/history/`.
 - `nftables.template.conf`: VM egress firewall ruleset.
 - `vm-bash-aliases-block.sh`: the managed block installed into each VM's
   `~/.bash_aliases`: editor and `BULKHEAD_AUTH_SESSION` (none inside a
@@ -283,11 +283,11 @@ What each file in this repository does. For what bulkhead is, see
   separate file in that shell's own syntax, not just installing this one
   elsewhere.
 - `vm-profile-block.sh`: installed into `~/.profile`, so it reads
-  compart's git safety settings (see `compart/compartments.md`, "Git
+  Compart's git safety settings (see `compart/compartments.md`, "Git
   runs commands from local files") for logins outside the desktop
   session (e.g., ssh).
 - `git-commit-msg`: a commit-msg hook that checks commit messages with
-  `check-prose-style`, in every repository (as compart's site hook).
+  `check-prose-style`, in every repository (as Compart's site hook).
 - `agents-AGENTS.md`: the global instructions every harness shares,
   installed to each VM's `~/.agents/AGENTS.md` (agents run in the VMs,
   not on the host, so `host-setup.sh` doesn't install it). If you've

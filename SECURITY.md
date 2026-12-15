@@ -22,5 +22,5 @@ The latest commit on `main` is the only supported version.
 A vulnerability is a way around what `README.md` and
 `architecture.md` say bulkhead protects (e.g., getting a secret
 without my approval, or a VM reaching what it shouldn't). For a
-problem with compartments themselves, report it to compart instead:
+problem with compartments themselves, report it to Compart instead:
 <https://github.com/david-a-wheeler/compart/security>.

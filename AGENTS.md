@@ -17,7 +17,7 @@ Don't read the long docs up front; look things up as you need them:
 - `README.md`: what this is and why (the two layers and threat model).
 - `INSTALL.md`: how to set up the Mac and its VMs.
 - `FILES.md`: what each file does.
-- `compart/README.md`: compart, the part of bulkhead meant for anyone,
+- `compart/README.md`: Compart, the part of bulkhead meant for anyone,
   which runs each agent in its workspace's compartment. Its
   `compartments.md` (long) says how compartments work.
 - `architecture.md`: why the security design is the way it is.
@@ -63,8 +63,8 @@ and more to come), and each must get the same protections without
 redoing the work. So put policy in one shared place, not in one
 harness's wrapper or config:
 
-- Sandbox policy (files, network, DNS) goes in compart's shared nono
-  profile (`compart/profiles/compart.json`), which compart adds to
+- Sandbox policy (files, network, DNS) goes in Compart's shared nono
+  profile (`compart/profiles/compart.json`), which Compart adds to
   every launch.
 - Launch behavior goes in shared code: `compart`'s, after it runs the
   harness's file (the workspace's nono options, stripping credentials,
@@ -76,16 +76,16 @@ harness's wrapper or config:
   that harness alone needs, such as its model provider's hosts, and
   says why.
 
-## Keep compart free of bulkhead
+## Keep Compart free of bulkhead
 
-`compart/` is a clone of compart, its own project, with its own git
+`compart/` is a clone of Compart, its own project, with its own git
 repository: commit a change to it there (`cd compart`), separately
 from bulkhead's. It's meant for anyone, so nothing in it may depend on the
 rest of bulkhead (the Mac, the local engine, the secrets server,
 `vm-setup.sh`, or `~/.config/bulkhead`); `compart/ci.sh` checks for
-the obvious cases. bulkhead adds what it alone needs through compart's
+the obvious cases. bulkhead adds what it alone needs through Compart's
 site files, in `compart-site/` (e.g., the local engine's harnesses, and
-`env.sh` for our secrets). Keep compart's security code (`compart/bin/`
+`env.sh` for our secrets). Keep Compart's security code (`compart/bin/`
 and `compart/lib/`) small and clear, since a human reviews it: if a
 change there is complicated, look for a simpler design first.
 - Use existing systems the way their authors intend, where practical,
@@ -122,10 +122,10 @@ belongs in the shared layer, and say so if it can't.
 
 Run `./ci.sh` after every change (GitHub CI just runs the same script).
 It runs shellcheck, `dash -n`, template rendering, awk lint, `tests/`,
-the Python unit tests, and `compart/ci.sh` (compart's own checks). It
+the Python unit tests, and `compart/ci.sh` (Compart's own checks). It
 needs shellcheck, dash, jq, node, gcc, and Python with PyYAML (gawk
 optional). Add any new plain script to its `PLAIN_SCRIPTS` list (or,
-in compart, to `compart/ci.sh`'s `SCRIPTS`).
+in Compart, to `compart/ci.sh`'s `SCRIPTS`).
 
 ## Conventions
 
@@ -152,7 +152,7 @@ in compart, to `compart/ci.sh`'s `SCRIPTS`).
   file (e.g., `CLAUDE.md`). Where a harness doesn't read `AGENTS.md`,
   give it a pointer (e.g., `claude-CLAUDE.md` imports
   `~/.agents/AGENTS.md`), so there's one copy to keep right.
-- bulkhead and compart (in `compart/`) are early prototypes, so
+- bulkhead and Compart (in `compart/`) are early prototypes, so
   commit to `main` in each, not a branch, unless the human asks for
   one.
 - Don't push. The human decides what's ready to share.
