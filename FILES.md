@@ -169,7 +169,7 @@ What each file in this repository does. For what bulkhead is, see
   `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-desktop`.
 - `compart-site/`: bulkhead's site files for compart, which
   `vm-setup.sh` installs in `/usr/local/etc/compart` (see
-  `compart/harnesses/README`):
+  `compart/harnesses/README.md`):
   - `harnesses/pi`, `harnesses/goose`, and `harnesses/goose-desktop`
     replace compart's own pi and goose (and add goose's desktop app)
     with ones that use the Mac's local AI engine, sharing

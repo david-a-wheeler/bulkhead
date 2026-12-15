@@ -1,6 +1,6 @@
 # compart goose-desktop [ARGUMENT...]: goose's desktop app, against the
 # Mac's local AI models, in the compartment's own display (see
-# engine.sh, compart's harnesses/README, and compart's
+# engine.sh, compart's harnesses/README.md, and compart's
 # history/gui-plan.md). The app
 # starts its own copy of goose (as "goose serve") with these settings,
 # and shares the compartment's ~/.config/goose with compart goose, so

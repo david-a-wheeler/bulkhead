@@ -1,5 +1,5 @@
 # env.sh: bulkhead's additions to every compart session's environment
-# (see compart's harnesses/README). vm-setup.sh installs it in
+# (see compart's harnesses/README.md). vm-setup.sh installs it in
 # /usr/local/etc/compart. compart sources it after removing the usual
 # credentials (e.g., GH_TOKEN), just before the session starts.
 # shellcheck shell=sh

@@ -202,7 +202,7 @@ echo "== Installing compart (runs AI harnesses in compartments; see compart/READ
 # ~/.profile reads compart's git safety settings too, so login shells
 # that aren't part of the desktop session (e.g., over ssh) get them.
 install_managed_block "$SCRIPT_DIR/vm-profile-block.sh" "$HOME/.profile"
-# bulkhead's site files for compart (see compart/harnesses/README),
+# bulkhead's site files for compart (see compart/harnesses/README.md),
 # root-owned like compart: the harnesses for the Mac's engine, env.sh
 # (gh's public token; our secrets removed), and git-commit-msg, which
 # checks every commit message in every repository with

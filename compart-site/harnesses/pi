@@ -1,5 +1,5 @@
 # compart pi [ARGUMENT...]: pi, against the Mac's local AI models (see
-# engine.sh and compart's harnesses/README), with no network activity
+# engine.sh and compart's harnesses/README.md), with no network activity
 # of its own (no model catalog refresh, version check, or telemetry).
 # This replaces compart's own pi. vm-setup.sh installs pi where
 # "npm install -g" would, and our extensions for pi (named in pi's

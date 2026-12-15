@@ -1,6 +1,6 @@
 # compart goose [ARGUMENT...]: goose (see goose.md), against the Mac's
 # local AI models, through goose's own llama_swap provider (see
-# engine.sh and compart's harnesses/README). This replaces compart's
+# engine.sh and compart's harnesses/README.md). This replaces compart's
 # own goose. Each compartment has its own ~/.config/goose (see
 # compartment-paths), so goose asks its first-run questions (e.g.,
 # telemetry) in each. goose's own checks (e.g., GOOSE_MODE) are yours
