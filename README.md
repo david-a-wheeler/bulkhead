@@ -106,10 +106,10 @@ such as its policy, the git settings you've approved, or nono's log.
 settings (e.g., a planted filter that would run a program the next
 time *you* run git there), and asks you to approve them. See [compart/compartments.md](compart/compartments.md).
 
-compart is meant to be useful to anyone, not just this setup, so it's
+Compart is meant to be useful to anyone, not just this setup, so it's
 in its own directory, [compart/](compart/README.md), which doesn't
 depend on the rest of bulkhead; bulkhead adds what it alone needs (its
-local engine's harnesses, and its secrets) through compart's site
+local engine's harnesses, and its secrets) through Compart's site
 files, in `compart-site/`.
 
 ## Threat model
@@ -203,7 +203,7 @@ of the design isn't tied to those.
   dossiers, and how they're built and tested.
 - [local-ai-plan.md](local-ai-plan.md): the local inference engine's
   design and history.
-- [compart/design.md](compart/design.md): compart's design decisions,
+- [compart/design.md](compart/design.md): Compart's design decisions,
   and why; its `history/` holds the design notes they came from (e.g.,
   the network policy's and the threat model's).
 - [goose.md](goose.md): goose's own security checks, and why ours are
