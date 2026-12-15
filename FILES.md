@@ -160,9 +160,10 @@ What each file in this repository does. For what bulkhead is, see
   workspace's dossier, and the git checks and snapshots around each
   session. It's meant for anyone, so it mustn't depend on the rest of
   bulkhead (`compart/ci.sh` checks); bulkhead adds to it through its
-  site files (`compart-site/`, below). See `compart/README.md`, which
-  lists its files; `compart/compartments.md`, which says what a
-  compartment does and how it's built; and `compart/design.md`, which
+  site files (`compart-site/`, below). See `compart/README.md` for
+  what it is and how to install it; `compart/compartments.md`, which
+  says what a compartment does, how it's built, what's in the
+  repository, and what install changes; and `compart/design.md`, which
   records its design decisions and why. `vm-setup.sh` runs its
   `install.sh`. To have its `tests/compartment-test.sh` check our
   goose-desktop's profile too, run it with
