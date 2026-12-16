@@ -276,6 +276,12 @@ echo "== Downloading local AI models into $MODELS_DIR (if missing) =="
 # manage-models.sh.
 "$SCRIPT_DIR/manage-models.sh" sync
 
+echo "== Checking for model updates =="
+# Report only: an update can be tens of GB, and changes a model you may
+# be evaluating, so you choose when (./manage-models.sh update FILE).
+"$SCRIPT_DIR/manage-models.sh" outdated --quiet ||
+  echo "WARNING: couldn't check for model updates; continuing." >&2
+
 echo "== Installing the local AI engine (llama.cpp and llama-swap) =="
 # See local-ai-plan.md. llama-swap, which starts llama-server on demand,
 # runs as a launchd daemon as MACOS_INFER_USER, under a sandbox profile

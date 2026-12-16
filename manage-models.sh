@@ -17,7 +17,7 @@
 #   ./manage-models.sh default [NAME]
 #   ./manage-models.sh check
 #   ./manage-models.sh sync
-#   ./manage-models.sh outdated
+#   ./manage-models.sh outdated [--quiet]
 #   ./manage-models.sh update [--force] FILE
 #   ./manage-models.sh prune [--delete [FILE]]
 # Options may also come after the other arguments, and "--" ends them.
@@ -90,7 +90,9 @@
 # URLs stay on the branch you gave (normally main). The SHA-256 in the
 # list is what pins each file, and SOURCES.tsv logs where each download
 # came from, including the commit. outdated lists the Hugging Face files
-# whose publishers have changed them since. update FILE writes FILE's new
+# whose publishers have changed them since; with --quiet (as
+# host-setup.sh runs it), it lists only the files you can update now or
+# that are gone, then how many it checked. update FILE writes FILE's new
 # SHA-256 into the list and downloads it, replacing the old file only
 # once the new one passes every check. Like host-setup.sh with engine
 # releases, it refuses a change newer than INFER_COOLING_DAYS, so others
@@ -502,7 +504,7 @@ add_pos() {
   esac
 }
 subdir="" ctx="" max="" desc="" sha256="" license="" sd_args="" ttl="" mmproj=""
-make_default=false yes=false force=false delete=false no_mmproj=false
+make_default=false yes=false force=false delete=false no_mmproj=false quiet=false
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir | --ctx | --max | --desc | --sha256 | --license | --sd-args | --ttl | --mmproj)
@@ -527,6 +529,7 @@ while [ $# -gt 0 ]; do
     --force) force=true ;;
     --delete) delete=true ;;
     --no-mmproj) no_mmproj=true ;;
+    --quiet) quiet=true ;;
     -h | --help) help ;;
     --) shift; break ;;
     -*) usage ;;
@@ -633,27 +636,35 @@ case "$command" in
     exit 0
     ;;
   outdated)
-    allow 0
+    allow 0 --quiet
     init_list
+    # o_checked counts the files checked, o_found those you can act on.
+    o_checked=0 o_found=0
     while read -r m_file m_sha256 _ m_url; do
       [ -n "$m_file" ] || continue
       if ! hf_parse "$m_url"; then
-        echo "$m_file: not from Hugging Face, so I can't check it."
+        $quiet || echo "$m_file: not from Hugging Face, so I can't check it."
         continue
       fi
       hf_file_info < /dev/null
+      o_checked=$((o_checked + 1))
       if [ -z "$hf_sha256" ]; then
+        o_found=$((o_found + 1))
         echo "$m_file: GONE; $hf_url no longer exists (or has no SHA-256)."
       elif [ "$hf_sha256" = "$m_sha256" ]; then
-        echo "$m_file: up to date."
+        $quiet || echo "$m_file: up to date."
       elif too_new "$hf_date"; then
-        echo "$m_file: changed $hf_date, less than $INFER_COOLING_DAYS days ago; wait to update it."
+        $quiet || echo "$m_file: changed $hf_date, less than $INFER_COOLING_DAYS days ago; wait to update it."
       else
+        o_found=$((o_found + 1))
         echo "$m_file: UPDATE AVAILABLE (changed $hf_date); run ./manage-models.sh update $m_file"
       fi
     done <<EOF
 $(infer_model_files "$INFER_MODELS")
 EOF
+    if $quiet; then
+      echo "Checked $o_checked model files on Hugging Face; $o_found to act on."
+    fi
     exit 0
     ;;
   update)

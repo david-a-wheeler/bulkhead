@@ -316,6 +316,12 @@ printf 'GGUF generalist, improved' > "$F/g.gguf"
 mm "$T" outdated || { cat "$work/out" >&2; failed "outdated"; }
 grep -q '^g.gguf: UPDATE AVAILABLE' "$work/out" || failed "outdated didn't see g.gguf's update"
 grep -q '^i.gguf: up to date' "$work/out" || failed "outdated didn't say i.gguf is up to date"
+# --quiet lists only g.gguf, then the count.
+mm "$T" outdated --quiet || { cat "$work/out" >&2; failed "outdated --quiet"; }
+grep -q '^g.gguf: UPDATE AVAILABLE' "$work/out" || failed "outdated --quiet didn't see g.gguf's update"
+grep -q 'up to date' "$work/out" && failed "outdated --quiet listed an up-to-date file"
+grep -q '^Checked [0-9]* model files on Hugging Face; 1 to act on\.$' "$work/out" ||
+  failed "outdated --quiet didn't give its count"
 mm "$T" update g.gguf || { cat "$work/out" >&2; failed "update"; }
 [ "$(grep -c "^    # file: g.gguf $(sha "$F/g.gguf") " "$L")" -eq 2 ] ||
   failed "update didn't change both of g.gguf's lines"

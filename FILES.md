@@ -33,7 +33,8 @@ What each file in this repository does. For what bulkhead is, see
   written as its link); `remove` any model; `default` to show or set
   the default; `sync` to download what the list names (only GGUF and
   safetensors, matching their published SHA-256); `outdated` and
-  `update` to find and install publishers' updates; and `prune` to find
+  `update` to find and install publishers' updates (`host-setup.sh`
+  runs `outdated --quiet`, which lists only what you can act on); and `prune` to find
   files no model uses, with how to serve each (and with `--delete`,
   delete them). It changes only
   `models.local.yaml` and `MODELS_DIR`, never the repo. `default` and
