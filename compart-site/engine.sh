@@ -89,7 +89,7 @@ engine_note() {
 }
 
 # engine_goose: (after engine_need_file "$bulkhead_lib/goose-llama-swap.jq")
-# set up goose (the CLI, or with "desktop", the app) for
+# set up goose (the CLI, or with "gui", the desktop app) for
 # the engine, through goose's own llama_swap provider (which speaks
 # llama-swap's OpenAI-compatible API), not its openai one, which would
 # show the engine as "OpenAI". Sets $engine_goose_model to the model
@@ -131,7 +131,7 @@ engine_goose() {
   # context size from llama-swap.
   GOOSE_PROVIDER=llama_swap
   engine_goose_model=""
-  if [ "${1:-}" != desktop ] || [ -n "$engine_goose_user_model" ]; then
+  if [ "${1:-}" != gui ] || [ -n "$engine_goose_user_model" ]; then
     export GOOSE_PROVIDER GOOSE_MODEL GOOSE_CONTEXT_LIMIT
     engine_goose_model="$GOOSE_MODEL"
   fi

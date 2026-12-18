@@ -129,12 +129,18 @@ echo "== Installing/updating nono =="
 "$SCRIPT_DIR/install-nono-deb.sh" ||
   echo "WARNING: couldn't install or update nono (see above)." >&2
 
-echo "== Installing bulkhead's nono profile (nono-goose-desktop-profile.json) =="
-# For compart goose-desktop (compart installs its own profiles). Not
+echo "== Installing bulkhead's nono profile (nono-goose-gui-profile.json) =="
+# For compart goose-gui (compart installs its own profiles). Not
 # over a copy you've changed since.
 mkdir -p "$HOME/.config/nono/profiles"
-install_unless_locally_newer "$SCRIPT_DIR/nono-goose-desktop-profile.json" \
-  "$HOME/.config/nono/profiles/bulkhead-goose-desktop.json"
+install_unless_locally_newer "$SCRIPT_DIR/nono-goose-gui-profile.json" \
+  "$HOME/.config/nono/profiles/bulkhead-goose-gui.json"
+# TRANSITION(2026-12-18): goose-desktop is now goose-gui; remove the
+# profile under its old name.
+if [ -f "$HOME/.config/nono/profiles/bulkhead-goose-desktop.json" ]; then
+  rm "$HOME/.config/nono/profiles/bulkhead-goose-desktop.json"
+  echo "Removed the nono profile bulkhead-goose-desktop (now bulkhead-goose-gui)."
+fi
 
 echo "== Installing nono agent profiles (config.sh's NONO_AGENT_PROFILES) =="
 # Install each missing pack. Updating one stays your choice, so for an
@@ -404,7 +410,13 @@ goose_file="goose-$(uname -m)-unknown-linux-gnu.tar.gz"
 desktop_pattern="goose_@VERSION@_$(dpkg --print-architecture).deb"
 goose_have="$(/usr/local/bin/goose --version 2> /dev/null | tr -d ' ')" || goose_have=""
 goose_have="${goose_have:+v$goose_have}"
-if [ "$GOOSE_DESKTOP" = yes ]; then
+# TRANSITION(2026-12-18): GOOSE_DESKTOP is now GOOSE_GUI; honor a
+# config.local.sh that still sets the old name.
+if [ -n "${GOOSE_DESKTOP:-}" ]; then
+  echo "NOTE: config.local.sh sets GOOSE_DESKTOP; rename it GOOSE_GUI." >&2
+  GOOSE_GUI="$GOOSE_DESKTOP"
+fi
+if [ "$GOOSE_GUI" = yes ]; then
   set -- "$goose_file" "$desktop_pattern"
 else
   set -- "$goose_file"
@@ -459,18 +471,24 @@ if ! keep_goose goose "$goose_have"; then
   sudo install -m 755 "$release_tmp/unpack/goose" /usr/local/bin/goose
   echo "Installed goose $goose_tag${goose_have:+ (was $goose_have)}."
 fi
-# goose's desktop app (compart goose-desktop), from the same release,
+# goose's desktop app (compart goose-gui), from the same release,
 # checked the same way. Not its .deb, which would link /usr/bin/goose
 # to the app and install a setuid-root chrome-sandbox: just the app,
 # without that (no nono session could use it; see
 # compart/history/gui-plan.md). Its bundled copy of the CLI tells us
 # its version.
-desktop_dir=/usr/local/lib/goose-desktop
+desktop_dir=/usr/local/lib/goose-gui
+# TRANSITION(2026-12-18): it was in /usr/local/lib/goose-desktop; move
+# it, rather than download it again.
+if [ -d /usr/local/lib/goose-desktop ] && [ ! -e "$desktop_dir" ]; then
+  sudo mv /usr/local/lib/goose-desktop "$desktop_dir"
+  echo "Moved goose's desktop app to $desktop_dir."
+fi
 desktop_have="$("$desktop_dir/resources/bin/goose" --version 2> /dev/null | tr -d ' ')" || desktop_have=""
 desktop_have="${desktop_have:+v$desktop_have}"
-if [ "$GOOSE_DESKTOP" != yes ]; then
+if [ "$GOOSE_GUI" != yes ]; then
   if [ -e "$desktop_dir" ]; then
-    echo "Removing goose's desktop app (GOOSE_DESKTOP isn't yes)..."
+    echo "Removing goose's desktop app (GOOSE_GUI isn't yes)..."
     sudo rm -rf "${desktop_dir:?}"
     echo "Removed goose's desktop app${desktop_have:+ $desktop_have}."
   fi
@@ -502,7 +520,7 @@ if [ "$(readlink "$goose_agents" 2> /dev/null)" = "$HOME/.agents/AGENTS.md" ]; t
   rm "$goose_agents"
 fi
 echo "Once the Mac gives this VM access (./infer-access.sh shared), try: compart goose run --text 'Say hello in five words.'"
-[ "$GOOSE_DESKTOP" != yes ] ||
-  echo "Or, from a terminal on your desktop, in a workspace: compart goose-desktop"
+[ "$GOOSE_GUI" != yes ] ||
+  echo "Or, from a terminal on your desktop, in a workspace: compart goose-gui"
 
 echo "== vm-setup.sh done =="

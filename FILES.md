@@ -167,12 +167,12 @@ What each file in this repository does. For what bulkhead is, see
   repository, and what install changes; and `compart/design.md`, which
   records its design decisions and why. `vm-setup.sh` runs its
   `install.sh`. To have its `tests/compartment-test.sh` check our
-  goose-desktop's profile too, run it with
-  `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-desktop`.
+  goose-gui's profile too, run it with
+  `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-gui`.
 - `compart-site/`: bulkhead's site files for Compart, which
   `vm-setup.sh` installs in `/usr/local/etc/compart` (see
   `compart/harnesses/README.md`):
-  - `harnesses/pi`, `harnesses/goose`, and `harnesses/goose-desktop`
+  - `harnesses/pi`, `harnesses/goose`, and `harnesses/goose-gui`
     replace Compart's own pi and goose (and add goose's desktop app)
     with ones that use the Mac's local AI engine, sharing
     `engine.sh` (below).
@@ -222,16 +222,16 @@ What each file in this repository does. For what bulkhead is, see
   GitHub release, checked against GitHub's SHA-256 and goose's build
   attestation, after the same cooling period as the engine's releases
   (`GOOSE_MIN` and `GOOSE_PIN` in `config.sh`).
-- `compart goose-desktop` (`compart-site/harnesses/goose-desktop`) runs
+- `compart goose-gui` (`compart-site/harnesses/goose-gui`) runs
   goose's desktop app instead, set up the same way, in the
-  compartment's own display, under `bulkhead-goose-desktop`
-  (`nono-goose-desktop-profile.json`: `nolabs-ai/goose`, plus the app's
+  compartment's own display, under `bulkhead-goose-gui`
+  (`nono-goose-gui-profile.json`: `nolabs-ai/goose`, plus the app's
   own state in `~/.config/Goose`, which Compart makes each
   compartment's own). Its own copy of goose shares the compartment's
   `~/.config/goose` with `compart goose`, so both see the same settings
   and sessions there. `vm-setup.sh` installs it in
-  `/usr/local/lib/goose-desktop`, from the same release as the CLI and
-  checked the same way, unless `GOOSE_DESKTOP` in `config.sh` isn't
+  `/usr/local/lib/goose-gui`, from the same release as the CLI and
+  checked the same way, unless `GOOSE_GUI` in `config.sh` isn't
   `yes`. It runs with `--no-sandbox`, since Chromium's own sandbox
   can't start in a compartment (see `compart/history/gui-plan.md`). You choose the
   provider and model in the app; a new compartment starts with

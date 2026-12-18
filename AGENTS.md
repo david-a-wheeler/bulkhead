@@ -130,6 +130,10 @@ in Compart, to `compart/ci.sh`'s `SCRIPTS`).
 ## Conventions
 
 - Shell scripts are POSIX `sh`; awk programs are POSIX awk.
+- Mark code that only moves an older setup to a newer one (e.g., a
+  renamed setting or file) with a `TRANSITION(YYYY-MM-DD):` comment,
+  dated when you add it, so we can find and remove it later
+  (`grep -rn 'TRANSITION('`).
 - A `*.template.*` file gets `@@VAR@@` placeholders substituted before
   install; anything else is copied or run as-is.
 - Put long embedded programs (awk, jq, Python) in their own files, so

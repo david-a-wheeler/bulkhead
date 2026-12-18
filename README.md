@@ -77,7 +77,7 @@ when it's broad). Either way, an agent may write (e.g., POST) only where
 the policy lists it, such as its model's API.
 
 You start an agent with `compart`, e.g., `compart claude`, `compart pi`, or
-`compart goose` (or its desktop app, `compart goose-desktop`), and run code an agent wrote with `compart sh` (e.g.,
+`compart goose` (or its desktop app, `compart goose-gui`), and run code an agent wrote with `compart sh` (e.g.,
 `compart sh make test`). Each launch nests these:
 
 1. **`compart`** strips your credentials and session handles from

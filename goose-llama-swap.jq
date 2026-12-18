@@ -9,7 +9,7 @@
 # itself: goose 1.60.1's app shows a provider's own models until then,
 # and it refreshes only when you check the provider's connection in its
 # settings, so without these its model picker would be empty. compart
-# goose and compart goose-desktop run this each time goose starts (and
+# goose and compart goose-gui run this each time goose starts (and
 # set LLAMA_SWAP_HOST and LLAMA_SWAP_API_KEY); vm-setup.sh installs it
 # in /usr/local/libexec/bulkhead.
 {
