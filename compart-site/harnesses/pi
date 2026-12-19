@@ -7,7 +7,7 @@
 #
 # compart pi --list-models lists the models it would serve, and
 # compart pi --model FOO uses FOO for that session, not the default.
-# shellcheck shell=sh disable=SC2034 # compart uses profile.
+# shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile, and sets harness_mode and site before sourcing this file.
 profile=nolabs-ai/pi
 [ "$harness_mode" = run ] || return 0
 # shellcheck source=SCRIPTDIR/../engine.sh

@@ -41,6 +41,7 @@ render_template() {
   shift 2
   sed_script=""
   for var in "$@"; do
+    val=""
     eval "val=\$$var"
     # Escape backslash, our '|' delimiter, and '&' (special in sed replacements).
     escaped=$(printf '%s' "$val" | sed -e 's/[\&|]/\\&/g')
@@ -183,6 +184,7 @@ version_older() {
 # Listing releases instead is far slower: llama.cpp publishes a
 # prerelease for nearly every commit, so each page of 100 releases is
 # about 8 MB and took 2 minutes (2026-10-19).
+# shellcheck disable=SC2154 # Callers set release_tmp and cooling_cutoff.
 cooled_release() {
   cr_repo="$1"
   cr_regex="$2"

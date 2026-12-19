@@ -1,7 +1,7 @@
 # engine.sh: what bulkhead's harnesses that use the Mac's local AI
 # engine (see local-ai-plan.md) share. They source it (see compart's
 # harnesses/README.md); vm-setup.sh installs it in /usr/local/etc/compart.
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154 # compart sets harness and yolo before its harness sources this file.
 
 bulkhead_lib="${BULKHEAD_LIB_DIR:-/usr/local/libexec/bulkhead}"
 

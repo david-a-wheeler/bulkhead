@@ -2,7 +2,7 @@
 # (see compart's harnesses/README.md). vm-setup.sh installs it in
 # /usr/local/etc/compart. compart sources it after removing the usual
 # credentials (e.g., GH_TOKEN), just before the session starts.
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154 # compart sets harness before sourcing this file.
 
 # gh refuses to run without a token, even for public data
 # (https://github.com/cli/cli/issues/13307). So instead of your token,

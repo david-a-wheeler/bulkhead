@@ -47,6 +47,7 @@ render_engine_config() {
     die "MODELS_DIR doesn't have every file models.local.yaml names (above)."
   [ -n "$(infer_models_default "$INFER_MODELS")" ] ||
     echo "WARNING: no model is the default, so vm-setup.sh will stop; set one with ./manage-models.sh default NAME." >&2
+  # shellcheck disable=SC2154 # host-setup.sh, which sources this file, sets infer_key.
   infer_llama_swap_yaml "$infer_key" "$LLAMA_SERVER" "$INFER_GENERALIST_PORT" \
     "$SD_SERVER" "$INFER_SPECIALIST_PORT" "$INFER_MODELS" > "$1"
 }
