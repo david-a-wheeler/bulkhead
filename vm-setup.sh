@@ -697,16 +697,22 @@ install_antigravity_gui() {
   fi
   [ -n "$ag_tag" ] || [ -n "$ag_have" ] ||
     die "can't choose a release of $1 (is $3 reachable?)."
-  keep_release "$1" "$ag_have" "$ag_tag" "" && return 0
-  echo "Downloading (about 200 MB) and installing $1 $ag_tag${ag_have:+ (replacing $ag_have)}..."
-  # The Last-Modified we get must be the one we checked, or the file
-  # changed since.
-  ag_got="$(curl -fsSL -o "$release_tmp/gui.tar.gz" -w '%header{last-modified}' "$ag_url")" ||
-    die "couldn't download $ag_url."
-  [ "$ag_got" = "$ag_modified" ] || die "$ag_url changed while we downloaded it; try again later."
-  unpack gui.tar.gz
-  install_unpacked "$1" "$5" "$6" "$ag_tag"
-  echo "Installed $1 $ag_tag${ag_have:+ (was $ag_have)}."
+  if ! keep_release "$1" "$ag_have" "$ag_tag" ""; then
+    echo "Downloading (about 200 MB) and installing $1 $ag_tag${ag_have:+ (replacing $ag_have)}..."
+    # The Last-Modified we get must be the one we checked, or the file
+    # changed since.
+    ag_got="$(curl -fsSL -o "$release_tmp/gui.tar.gz" -w '%header{last-modified}' "$ag_url")" ||
+      die "couldn't download $ag_url."
+    [ "$ag_got" = "$ag_modified" ] || die "$ag_url changed while we downloaded it; try again later."
+    unpack gui.tar.gz
+    install_unpacked "$1" "$5" "$6" "$ag_tag"
+    echo "Installed $1 $ag_tag${ag_have:+ (was $ag_have)}."
+  fi
+  # On your PATH, where compart agy-gui and agy-ide look for it.
+  if [ "$(readlink "/usr/local/bin/$6" 2> /dev/null)" != "../lib/${5##*/}/$6" ]; then
+    sudo ln -sfn "../lib/${5##*/}/$6" "/usr/local/bin/$6"
+    echo "Linked /usr/local/bin/$6 to $5/$6."
+  fi
 }
 install_antigravity_gui "the Antigravity App" install-antigravity-app \
   https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases \
