@@ -614,6 +614,13 @@ esac
 # (from FILE), which must have EXE, as DIR, recording VERSION in it.
 install_unpacked() {
   rm -f "$release_tmp/unpack/chrome-sandbox"
+  # TRANSITION(2026-12-19): the App's program was "antigravity" before
+  # 2.42.0; link the new name to it. Remove once 2.42.0 is old enough to
+  # install (INFER_COOLING_DAYS after 2026-12-17).
+  if [ "$3" = antigravity-app ] && [ ! -e "$release_tmp/unpack/$3" ] &&
+    [ -f "$release_tmp/unpack/antigravity" ]; then
+    ln -s antigravity "$release_tmp/unpack/$3"
+  fi
   unpacked_tree_ok "$release_tmp/unpack" || die "$1 has an unsafe file."
   [ -f "$release_tmp/unpack/$3" ] || die "$1 has no $3."
   printf '%s\n' "$4" > "$release_tmp/unpack/.bulkhead-version"
