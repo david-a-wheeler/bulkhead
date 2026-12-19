@@ -73,6 +73,11 @@ page or calling an API as documented or intended) isn't an attack.
   you want me to review that don't belong in the workspace (e.g., a
   proposed PR description) in `$COMPART_OUTBOX`; you can read and
   revise them there.
+* When you want me to run commands outside the sandbox, write them as
+  a script (usually temporary, e.g., `,check-foo.sh` in the current
+  directory) and give me the one short command that runs it, instead
+  of asking me to copy several lines from the terminal, which can
+  pick up hidden characters. Say what it does; I'll read it first.
 * To read a web page or PDF, download it once with a tool that honors
   `HTTPS_PROXY` (e.g., `curl -fsSL`) into a local directory (e.g.,
   `,downloads/` in the current directory), convert it to text there if
