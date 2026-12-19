@@ -1,7 +1,3 @@
-# config.sh's variables are consumed dynamically (via "eval" in common.sh's
-# render_template, and by name across sourced files) in ways shellcheck's
-# single-file, non-eval-aware analysis can't trace, so this fires as a
-# false positive throughout this repo's scripts. We keep SC2154 (a
-# variable used but never set), which catches real bugs: disable it only
-# on a line or function, saying who sets the variable.
-disable=SC2034
+# Leave shellcheck's checks on everywhere; turn one off only for a line
+# or block, saying why (e.g., config.sh sets variables for the scripts
+# that source it, which shellcheck can't see when it checks config.sh).

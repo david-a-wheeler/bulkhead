@@ -107,7 +107,7 @@ open_tunnel() {
   INFER_TUNNEL_LABEL="$TUNNEL_PREFIX$1"
   plist="$AGENTS/$INFER_TUNNEL_LABEL.plist"
   render_template "$SCRIPT_DIR/infer-tunnel.template.plist" "$plist" \
-    INFER_TUNNEL_LABEL INFER_TUNNEL_VM INFER_PORT
+    "INFER_TUNNEL_LABEL=$INFER_TUNNEL_LABEL" "INFER_TUNNEL_VM=$INFER_TUNNEL_VM" "INFER_PORT=$INFER_PORT"
   plutil -lint -s "$plist"
   launchctl bootstrap "gui/$uid" "$plist"
   echo "Opened a tunnel from $1."

@@ -47,9 +47,9 @@ apt_get() {
 export TMPDIR
 mkdir -p "$TMPDIR"
 
-# install_rendered TEMPLATE DEST MODE VAR...: renders the repo's TEMPLATE
-# with VAR... (see render_template), and installs it root-owned as DEST
-# with MODE.
+# install_rendered TEMPLATE DEST MODE NAME=VALUE...: renders the repo's
+# TEMPLATE with NAME=VALUE... (see render_template), and installs it
+# root-owned as DEST with MODE.
 install_rendered() {
   ir_template="$1" ir_dest="$2" ir_mode="$3"
   shift 3
@@ -127,12 +127,11 @@ echo "== Rendering and applying nftables egress ruleset =="
 # The secrets server's port gets its own rule, for the Mac's address
 # only, not the general allowed ports, which any host may use.
 nft_ports="$(printf '%s' "$NFTABLES_ALLOWED_TCP_PORTS" | sed 's/^ *//; s/ *$//; s/ /, /g')"
-NFTABLES_ALLOWED_TCP_PORTS_NFT="$nft_ports"
 HOST_GATEWAY_IP="$(ip route | awk '/^default/ { print $3; exit }')"
 [ -n "$HOST_GATEWAY_IP" ] ||
   die "couldn't determine the default gateway; can't scope the secrets-server firewall rule safely."
 install_rendered nftables.template.conf /etc/nftables.conf 755 \
-  NFTABLES_ALLOWED_TCP_PORTS_NFT HOST_GATEWAY_IP SECRETS_SERVER_PORT
+  "NFTABLES_ALLOWED_TCP_PORTS_NFT=$nft_ports" "HOST_GATEWAY_IP=$HOST_GATEWAY_IP" "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT"
 sudo nft -f /etc/nftables.conf
 
 echo "== Hardening CUPS (unix socket only, no TCP listener) =="
@@ -238,7 +237,7 @@ echo "== Installing bulkhead's commands =="
 # secrets-client.template.py); vm-git-helper, heroku-session, and
 # gh-session use it. claude-unsandboxed is the last resort when nono
 # won't run.
-install_rendered secrets-client.template.py /usr/local/bin/secrets-client 755 SECRETS_SERVER_PORT
+install_rendered secrets-client.template.py /usr/local/bin/secrets-client 755 "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT"
 sudo install -m 755 "$SCRIPT_DIR/vm-git-helper" "$SCRIPT_DIR/heroku-session" "$SCRIPT_DIR/gh-session" \
   "$SCRIPT_DIR/claude-unsandboxed" /usr/local/bin/
 sudo install -m 755 "$SCRIPT_DIR/check-prose-style.sh" /usr/local/bin/check-prose-style
@@ -397,7 +396,7 @@ install_npm_tool pi PI "$pi_package" "$PI_MIN" "$PI_PIN"
 # which runs it each time pi starts and writes pi's models.json with
 # pi-models.jq. So changing the models on the Mac needs nothing done
 # here. An old models.json stays until compart pi first reaches the engine.
-install_rendered infer-models.template.sh /usr/local/bin/infer-models 755 INFER_PORT
+install_rendered infer-models.template.sh /usr/local/bin/infer-models 755 "INFER_PORT=$INFER_PORT"
 # pi reads global instructions from ~/.pi/agent/AGENTS.md, so point
 # that at the shared ones, unless you've put your own file there.
 pi_agents="$HOME/.pi/agent/AGENTS.md"
@@ -442,7 +441,7 @@ else
   echo "WARNING: the local AI engine didn't answer through the tunnel; compart pi needs" >&2
   echo "it (on the Mac, see ./infer-access.sh)." >&2
 fi
-install_rendered infer-logs.template.sh /usr/local/bin/infer-logs 755 INFER_PORT
+install_rendered infer-logs.template.sh /usr/local/bin/infer-logs 755 "INFER_PORT=$INFER_PORT"
 # A systemd user unit, but root-owned in /etc/systemd/user.
 sudo mkdir -p /etc/systemd/user
 sudo install -m 644 "$SCRIPT_DIR/infer-logs@.service" /etc/systemd/user/

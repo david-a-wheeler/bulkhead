@@ -1,11 +1,11 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2034 # This file only sets variables, for the scripts that source it.
 # config.sh: person/machine-specific values shared by the setup scripts.
 # Sourced only (no shebang needed): must stay POSIX sh, since it's sourced
 # by both host-setup.sh/host-secrets.sh (macOS) and vm-setup.sh (Ubuntu's
 # dash).
 #
-# Sourced (not executed) by host-setup.sh, vm-setup.sh, host-secrets.sh, and
-# common.sh's render_template(). To reuse the scripts for your own setup
+# Sourced (not executed) by host-setup.sh, vm-setup.sh, host-secrets.sh,
+# and others. To reuse the scripts for your own setup
 # without editing this tracked file (so a `git pull` of upstream changes
 # stays clean), copy config.local.sh.example to config.local.sh and set
 # overrides there instead; it's sourced last, after every default below,

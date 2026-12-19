@@ -13,8 +13,11 @@
 # runs by name, so the checker can be read, edited, and tested on its own.
 
 # The host's list, and the one a new host starts with.
-INFER_MODELS="$SCRIPT_DIR/models.local.yaml"
-INFER_INITIAL_MODELS="$SCRIPT_DIR/initial-models.yaml"
+# shellcheck disable=SC2034 # These are for the scripts that source this file.
+{
+  INFER_MODELS="$SCRIPT_DIR/models.local.yaml"
+  INFER_INITIAL_MODELS="$SCRIPT_DIR/initial-models.yaml"
+}
 
 # Usage: infer_models_ok FILE...
 # Checks the rules in initial-models.yaml's opening comment that keep

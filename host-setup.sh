@@ -170,7 +170,7 @@ load_agent() {
 echo "== Installing secrets-server.py =="
 mkdir -p "$HOME/bin"
 render_template "$SCRIPT_DIR/secrets-server.template.py" "$HOME/bin/secrets-server.py.new" \
-  SECRETS_SERVER_PORT KEYCHAIN_PREFIX UTMCTL
+  "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT" "KEYCHAIN_PREFIX=$KEYCHAIN_PREFIX" "UTMCTL=$UTMCTL"
 chmod 755 "$HOME/bin/secrets-server.py.new"
 secrets_changed=false
 if install_if_changed "$HOME/bin/secrets-server.py.new" "$HOME/bin/secrets-server.py"; then
@@ -180,7 +180,7 @@ fi
 echo "== Installing the secrets-server LaunchAgent =="
 mkdir -p "$HOME/Library/LaunchAgents"
 secrets_plist="$HOME/Library/LaunchAgents/com.user.secretsserver.plist"
-render_template "$SCRIPT_DIR/com.user.secretsserver.template.plist" "$secrets_plist.new" HOME
+render_template "$SCRIPT_DIR/com.user.secretsserver.template.plist" "$secrets_plist.new" "HOME=$HOME"
 if install_if_changed "$secrets_plist.new" "$secrets_plist"; then
   secrets_changed=true
 fi
@@ -503,9 +503,9 @@ esac
 # check the result.
 render_engine_config "$infer_tmp/llama-swap.yaml"
 render_template "$SCRIPT_DIR/infer.template.sb" "$infer_tmp/infer.sb" \
-  INFER_PORT INFER_GENERALIST_PORT INFER_SPECIALIST_PORT METAL_CACHE MODELS_DIR
+  "INFER_PORT=$INFER_PORT" "INFER_GENERALIST_PORT=$INFER_GENERALIST_PORT" "INFER_SPECIALIST_PORT=$INFER_SPECIALIST_PORT" "METAL_CACHE=$METAL_CACHE" "MODELS_DIR=$MODELS_DIR"
 render_template "$SCRIPT_DIR/infer.template.plist" "$infer_tmp/infer.plist" \
-  INFER_LABEL MACOS_INFER_USER INFER_START INFER_PROFILE SWAP_BIN INFER_CONFIG INFER_PORT
+  "INFER_LABEL=$INFER_LABEL" "MACOS_INFER_USER=$MACOS_INFER_USER" "INFER_START=$INFER_START" "INFER_PROFILE=$INFER_PROFILE" "SWAP_BIN=$SWAP_BIN" "INFER_CONFIG=$INFER_CONFIG" "INFER_PORT=$INFER_PORT"
 # Only you may restart the engine without a password, and only this way.
 # The sleep watcher may also switch both power sources to Low Power Mode,
 # and set each source's mode back (see infer-watch-hook.template.sh).
@@ -778,12 +778,12 @@ if [ -x "$WATCH_BIN" ]; then
   # infer-watch runs the hook afresh for each event, so a new hook needs
   # no restart.
   render_template "$SCRIPT_DIR/infer-watch-hook.template.sh" "$HOME/bin/infer-watch-hook.new" \
-    INFER_PORT INFER_KEY_FILE INFER_LABEL INFER_LOW_POWER_BELOW INFER_LOW_POWER_UNTIL
+    "INFER_PORT=$INFER_PORT" "INFER_KEY_FILE=$INFER_KEY_FILE" "INFER_LABEL=$INFER_LABEL" "INFER_LOW_POWER_BELOW=$INFER_LOW_POWER_BELOW" "INFER_LOW_POWER_UNTIL=$INFER_LOW_POWER_UNTIL"
   chmod 755 "$HOME/bin/infer-watch-hook.new"
   install_if_changed "$HOME/bin/infer-watch-hook.new" "$HOME/bin/infer-watch-hook" || true
   watch_plist="$HOME/Library/LaunchAgents/$INFER_WATCH_LABEL.plist"
   render_template "$SCRIPT_DIR/infer-watch.template.plist" "$watch_plist.new" \
-    INFER_WATCH_LABEL HOME
+    "INFER_WATCH_LABEL=$INFER_WATCH_LABEL" "HOME=$HOME"
   plutil -lint -s "$watch_plist.new"
   if install_if_changed "$watch_plist.new" "$watch_plist"; then
     watch_changed=true

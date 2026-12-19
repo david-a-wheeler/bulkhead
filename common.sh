@@ -33,19 +33,17 @@ retry() {
   done
 }
 
-# render_template TEMPLATE DEST VAR...: write TEMPLATE to DEST with each
-# "@@VAR@@" replaced by shell variable VAR's value.
+# render_template TEMPLATE DEST NAME=VALUE...: write TEMPLATE to DEST
+# with each "@@NAME@@" replaced by VALUE.
 render_template() {
   template="$1"
   dest="$2"
   shift 2
   sed_script=""
-  for var in "$@"; do
-    val=""
-    eval "val=\$$var"
+  for pair in "$@"; do
     # Escape backslash, our '|' delimiter, and '&' (special in sed replacements).
-    escaped=$(printf '%s' "$val" | sed -e 's/[\&|]/\\&/g')
-    sed_script="${sed_script}s|@@${var}@@|${escaped}|g
+    escaped=$(printf '%s' "${pair#*=}" | sed -e 's/[\&|]/\\&/g')
+    sed_script="${sed_script}s|@@${pair%%=*}@@|${escaped}|g
 "
   done
   sed -e "$sed_script" "$template" > "$dest"

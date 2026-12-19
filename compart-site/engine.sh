@@ -49,6 +49,7 @@ engine_setup() {
   case "$engine_port" in
     '' | *[!0-9]*) die "infer-models gave no engine URL; if /usr/local/bin/infer-models is damaged, run ./vm-setup.sh to reinstall it." ;;
   esac
+  # shellcheck disable=SC2034 # compart reads forward (see its harnesses/README.md).
   forward="$engine_port"
   INFER_API_KEY="$(cat "$engine_key_file")"
   INFER_MODELS="$engine_models"
@@ -130,10 +131,12 @@ engine_goose() {
   # the engine's default (see config.yaml below). goose gets a model's
   # context size from llama-swap.
   GOOSE_PROVIDER=llama_swap
-  engine_goose_model=""
+  # shellcheck disable=SC2034 # harnesses/goose-gui reads engine_goose_model.
   if [ "${1:-}" != gui ] || [ -n "$engine_goose_user_model" ]; then
     export GOOSE_PROVIDER GOOSE_MODEL GOOSE_CONTEXT_LIMIT
     engine_goose_model="$GOOSE_MODEL"
+  else
+    engine_goose_model=""
   fi
   # Without a config.yaml, plain goose runs its whole first-time setup,
   # provider and all; with one that names the provider and model (the

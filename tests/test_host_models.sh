@@ -37,7 +37,7 @@ refuses_list() {
 }
 # infer-models, with its filter from the repo, not where vm-setup.sh
 # installs it.
-render_template infer-models.template.sh "$tmp/infer-models.installed" INFER_PORT
+render_template infer-models.template.sh "$tmp/infer-models.installed" "INFER_PORT=$INFER_PORT"
 sed "s|^FILTER=.*|FILTER=\"$SCRIPT_DIR/infer-models.jq\"|" "$tmp/infer-models.installed" > "$tmp/infer-models"
 
 infer_models_ok initial-models.yaml || failed "initial-models.yaml breaks its own rules"

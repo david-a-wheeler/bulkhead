@@ -81,9 +81,9 @@ dash -n vm-bash-aliases-block.sh || failed "vm-bash-aliases-block.sh (dash -n)"
 bash -n vm-bash-aliases-block.sh || failed "vm-bash-aliases-block.sh (bash -n)"
 shellcheck -x -s bash vm-bash-aliases-block.sh || failed "$step_name"
 
-render_template secrets-client.template.py "$tmp/secrets-client" SECRETS_SERVER_PORT
+render_template secrets-client.template.py "$tmp/secrets-client" "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT"
 render_template secrets-server.template.py "$tmp/secrets-server.py" \
-  SECRETS_SERVER_PORT KEYCHAIN_PREFIX UTMCTL
+  "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT" "KEYCHAIN_PREFIX=$KEYCHAIN_PREFIX" "UTMCTL=$UTMCTL"
 for f in "$tmp/secrets-client" "$tmp/secrets-server.py" extract-chat-template.py tests/check_llama_swap_config.py tests/make_tar_fixtures.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
@@ -99,10 +99,10 @@ env -u COMPART_KEY NONO_CAP_FILE=x python3 "$tmp/secrets-client" --get GH_TOKEN 
 [ -n "$(env -u COMPART_KEY -u NONO_CAP_FILE -u BULKHEAD_AUTH_SESSION bash -c '. ./vm-bash-aliases-block.sh; printf %s "${BULKHEAD_AUTH_SESSION-}"')" ] ||
   failed "vm-bash-aliases-block.sh made no session outside a compartment"
 
-render_template infer-models.template.sh "$tmp/infer-models" INFER_PORT
-render_template infer-logs.template.sh "$tmp/infer-logs" INFER_PORT
+render_template infer-models.template.sh "$tmp/infer-models" "INFER_PORT=$INFER_PORT"
+render_template infer-logs.template.sh "$tmp/infer-logs" "INFER_PORT=$INFER_PORT"
 render_template infer-watch-hook.template.sh "$tmp/infer-watch-hook" \
-  INFER_PORT INFER_KEY_FILE INFER_LABEL INFER_LOW_POWER_BELOW INFER_LOW_POWER_UNTIL
+  "INFER_PORT=$INFER_PORT" "INFER_KEY_FILE=$INFER_KEY_FILE" "INFER_LABEL=$INFER_LABEL" "INFER_LOW_POWER_BELOW=$INFER_LOW_POWER_BELOW" "INFER_LOW_POWER_UNTIL=$INFER_LOW_POWER_UNTIL"
 for f in infer-models infer-logs infer-watch-hook; do
   { dash -n "$tmp/$f" && shellcheck "$tmp/$f"; } || failed "$f"
 done
@@ -113,11 +113,11 @@ echo '{"data": []}' | sh "$tmp/infer-models-e" --stdin 2>&1 | grep -q "infer-mod
   failed "infer-models with an empty filter"
 INFER_LABEL=test.label MACOS_INFER_USER=_infer INFER_START=/s INFER_PROFILE=/p SWAP_BIN=/b INFER_CONFIG=/c
 render_template infer.template.plist "$tmp/infer.plist" \
-  INFER_LABEL MACOS_INFER_USER INFER_START INFER_PROFILE SWAP_BIN INFER_CONFIG INFER_PORT
+  "INFER_LABEL=$INFER_LABEL" "MACOS_INFER_USER=$MACOS_INFER_USER" "INFER_START=$INFER_START" "INFER_PROFILE=$INFER_PROFILE" "SWAP_BIN=$SWAP_BIN" "INFER_CONFIG=$INFER_CONFIG" "INFER_PORT=$INFER_PORT"
 INFER_TUNNEL_LABEL=test.tunnel INFER_TUNNEL_VM=testvm
 render_template infer-tunnel.template.plist "$tmp/infer-tunnel.plist" \
-  INFER_TUNNEL_LABEL INFER_TUNNEL_VM INFER_PORT
-render_template infer-watch.template.plist "$tmp/infer-watch.plist" INFER_WATCH_LABEL HOME
+  "INFER_TUNNEL_LABEL=$INFER_TUNNEL_LABEL" "INFER_TUNNEL_VM=$INFER_TUNNEL_VM" "INFER_PORT=$INFER_PORT"
+render_template infer-watch.template.plist "$tmp/infer-watch.plist" "INFER_WATCH_LABEL=$INFER_WATCH_LABEL" "HOME=$HOME"
 for f in infer.plist infer-tunnel.plist infer-watch.plist; do
   { python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' "$tmp/$f" &&
     ! grep -q '@@' "$tmp/$f"; } || failed "$f"
@@ -126,7 +126,7 @@ done
 # there), so just check that host-setup.sh's variables fill it in.
 INFER_GENERALIST_PORT=8999 INFER_SPECIALIST_PORT=8998 METAL_CACHE=/m MODELS_DIR=/d
 render_template infer.template.sb "$tmp/infer.sb" \
-  INFER_PORT INFER_GENERALIST_PORT INFER_SPECIALIST_PORT METAL_CACHE MODELS_DIR
+  "INFER_PORT=$INFER_PORT" "INFER_GENERALIST_PORT=$INFER_GENERALIST_PORT" "INFER_SPECIALIST_PORT=$INFER_SPECIALIST_PORT" "METAL_CACHE=$METAL_CACHE" "MODELS_DIR=$MODELS_DIR"
 ! grep -q '@@' "$tmp/infer.sb" || failed infer.sb
 
 step "compart (compart/ci.sh)"

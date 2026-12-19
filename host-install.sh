@@ -7,22 +7,25 @@
 # host-models.sh:
 #   . "$(dirname "$0")/host-install.sh"
 
-INFER_ETC=/usr/local/etc/infer
-INFER_PROFILE="$INFER_ETC/infer.sb"
-INFER_CONFIG="$INFER_ETC/llama-swap.yaml"
-INFER_START="$INFER_ETC/infer-start.sh"
-INFER_PLIST="/Library/LaunchDaemons/$INFER_LABEL.plist"
-INFER_SUDOERS=/etc/sudoers.d/infer
-# The backends listen here: the generalist (a llama-server) on one port
-# and the specialist (an sd-server) on the other, at most one of each at
-# a time (see infer_llama_swap_yaml in host-models.sh).
-INFER_GENERALIST_PORT=8999
-INFER_SPECIALIST_PORT=8998
-# Each release goes in its own root-owned directory under these, and a
-# "current" symlink in each names what's installed.
-LLAMA_OPT=/opt/llama.cpp
-SWAP_OPT=/opt/llama-swap
-SD_OPT=/opt/stable-diffusion.cpp
+# shellcheck disable=SC2034 # These are for the scripts that source this file.
+{
+  INFER_ETC=/usr/local/etc/infer
+  INFER_PROFILE="$INFER_ETC/infer.sb"
+  INFER_CONFIG="$INFER_ETC/llama-swap.yaml"
+  INFER_START="$INFER_ETC/infer-start.sh"
+  INFER_PLIST="/Library/LaunchDaemons/$INFER_LABEL.plist"
+  INFER_SUDOERS=/etc/sudoers.d/infer
+  # The backends listen here: the generalist (a llama-server) on one port
+  # and the specialist (an sd-server) on the other, at most one of each at
+  # a time (see infer_llama_swap_yaml in host-models.sh).
+  INFER_GENERALIST_PORT=8999
+  INFER_SPECIALIST_PORT=8998
+  # Each release goes in its own root-owned directory under these, and a
+  # "current" symlink in each names what's installed.
+  LLAMA_OPT=/opt/llama.cpp
+  SWAP_OPT=/opt/llama-swap
+  SD_OPT=/opt/stable-diffusion.cpp
+}
 
 # Every run of the engine's programs is as _infer, never as you or
 # root, from a directory it can enter.
