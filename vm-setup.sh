@@ -142,18 +142,22 @@ else
   echo "CUPS clients: now print via $HOST_GATEWAY_IP."
 fi
 rm -f "$TMPDIR/client.conf"
-# Turn off avahi (mDNS), which cups pulls in. Our firewall blocks outbound
-# mDNS, so avahi only hears the Mac's announcements and can't resolve
-# them; print dialogs then show the Mac's printers a second time, stuck
-# on "Getting printer information".
-case "$(systemctl is-enabled avahi-daemon.service 2>/dev/null)" in
-  masked) echo "avahi: already off; nothing to do." ;;
-  "" | not-found) echo "avahi: not installed; nothing to do." ;;
-  *)
-    sudo systemctl mask --now avahi-daemon.service avahi-daemon.socket
-    echo "avahi: turned off (masked)."
-    ;;
-esac
+# Turn off avahi (mDNS) and cups-browsed, which cups and the desktop
+# pull in. Our firewall blocks outbound mDNS, so avahi only hears the
+# Mac's announcements and can't resolve them; print dialogs then show
+# the Mac's printers a second time, stuck on "Getting printer
+# information". cups-browsed adds queues to this VM's own CUPS, which
+# print clients no longer use.
+for unit in avahi-daemon.socket avahi-daemon.service cups-browsed.service; do
+  case "$(systemctl is-enabled "$unit" 2>/dev/null)" in
+    masked) echo "$unit: already off; nothing to do." ;;
+    "" | not-found) echo "$unit: not installed; nothing to do." ;;
+    *)
+      sudo systemctl mask --now "$unit"
+      echo "$unit: turned off (masked)."
+      ;;
+  esac
+done
 
 echo "== Installing/updating nono =="
 # A separate script, so you can also update nono without the rest of
