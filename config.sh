@@ -164,12 +164,18 @@ HEROKU_API_KEY_VM="lftux"
 # the app bundle. host-setup.sh uses it to look up each running VM's name
 # and current IP live (`utmctl list`, `utmctl ip-address <name>`) and
 # builds ~/.ssh/config Host blocks from that, so "ssh lftux"/"scp x lftux:"
-# work directly; avahi's .local names don't resolve from the host, since
-# mDNS doesn't cross UTM's Shared Network NAT (and bridging isn't an option
-# on WiFi). Nothing here needs updating as VMs are added, removed, or
+# work directly; we don't use mDNS's .local names, since the VM's firewall
+# blocks outbound mDNS (UDP 5353), and bridging isn't an option on WiFi.
+# Nothing here needs updating as VMs are added, removed, or
 # change IP: every host-setup.sh run re-queries utmctl fresh. Requires
 # qemu-guest-agent running in the VM (vm-setup.sh installs it).
 UTMCTL="/Applications/UTM.app/Contents/MacOS/utmctl"
+
+# Your user name on the Mac, for printing from a VM. The Mac shows its
+# shared printers only to a user name that's an account on the Mac, so
+# set this (in config.local.sh) if your Mac account's name differs from
+# your name on the VM; leave it empty if they're the same.
+MACOS_PRINT_USER=""
 
 # TCP ports the VM is allowed to reach outbound to ANY destination
 # (besides loopback and DNS). 22=SSH, 80/443=HTTP/HTTPS. Don't add

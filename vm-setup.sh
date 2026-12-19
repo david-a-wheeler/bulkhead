@@ -6,8 +6,8 @@
 # in line with config.sh, never accumulates changes.
 #
 # Needs sudo (apt, systemctl, writing /etc/nftables.conf, /etc/cups/cupsd.conf,
-# /usr/local/bin). Does not touch secrets; see host-secrets.sh, run on the
-# macOS host, for that.
+# /etc/cups/client.conf, /usr/local/bin). Does not touch secrets; see
+# host-secrets.sh, run on the macOS host, for that.
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -65,13 +65,13 @@ echo "== Installing base packages =="
 # wayland-utils, xwayland, xclip, and python3-xlib (compart's display),
 # and pandoc and poppler-utils (pages and PDFs as text, for agents).
 apt_get update
-apt_get install -y openssh-server avahi-daemon nftables curl cups \
+apt_get install -y openssh-server nftables curl cups \
   qemu-guest-agent git shellcheck make build-essential vim python3 jq \
   ripgrep wl-clipboard speech-dispatcher alsa-utils python3-venv bubblewrap passt \
   gawk weston wayland-utils xwayland xclip python3-xlib pandoc poppler-utils
 
 echo "== Enabling services =="
-sudo systemctl enable --now ssh avahi-daemon nftables cups qemu-guest-agent
+sudo systemctl enable --now ssh nftables cups qemu-guest-agent
 
 echo "== Adding the GitHub CLI (gh) apt repo and installing gh =="
 # GitHub's own apt repository and keyring, per
@@ -122,6 +122,38 @@ echo "== Hardening CUPS (unix socket only, no TCP listener) =="
 # already safe to re-run: once commented, the pattern no longer matches.
 sudo sed -i '/^[[:space:]]*Listen localhost:631/s/^/#/' /etc/cups/cupsd.conf
 sudo systemctl restart cups
+
+echo "== Pointing this VM's print clients at the Mac's CUPS =="
+# Print dialogs and lp talk straight to the Mac's CUPS (over TCP 631,
+# which the firewall allows to the Mac), so every printer the Mac shares
+# shows up, with nothing to discover or add here. The Mac shows its
+# printers only to a user name that's an account on the Mac, so set
+# MACOS_PRINT_USER if yours differs from your name here. Agents can't
+# print: nono blocks their direct connections.
+{
+  echo "# Written by bulkhead's vm-setup.sh; edit config.sh, not this file."
+  echo "ServerName $HOST_GATEWAY_IP"
+  [ -z "$MACOS_PRINT_USER" ] || echo "User $MACOS_PRINT_USER"
+} > "$TMPDIR/client.conf"
+if cmp -s "$TMPDIR/client.conf" /etc/cups/client.conf; then
+  echo "CUPS clients: already print via $HOST_GATEWAY_IP; nothing to do."
+else
+  sudo install -m 644 "$TMPDIR/client.conf" /etc/cups/client.conf
+  echo "CUPS clients: now print via $HOST_GATEWAY_IP."
+fi
+rm -f "$TMPDIR/client.conf"
+# Turn off avahi (mDNS), which cups pulls in. Our firewall blocks outbound
+# mDNS, so avahi only hears the Mac's announcements and can't resolve
+# them; print dialogs then show the Mac's printers a second time, stuck
+# on "Getting printer information".
+case "$(systemctl is-enabled avahi-daemon.service 2>/dev/null)" in
+  masked) echo "avahi: already off; nothing to do." ;;
+  "" | not-found) echo "avahi: not installed; nothing to do." ;;
+  *)
+    sudo systemctl mask --now avahi-daemon.service avahi-daemon.socket
+    echo "avahi: turned off (masked)."
+    ;;
+esac
 
 echo "== Installing/updating nono =="
 # A separate script, so you can also update nono without the rest of

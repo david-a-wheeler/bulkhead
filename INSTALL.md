@@ -115,6 +115,17 @@ reach the network and you're not sure why, this is the first thing to
 check. Add the port to `NFTABLES_ALLOWED_TCP_PORTS` in `config.sh` and
 re-run `vm-setup.sh`, rather than disabling nftables to work around it.
 
+## Printing from a VM
+
+A VM prints through the Mac: `vm-setup.sh` points the VM's print
+clients at the Mac's CUPS, so every printer the Mac shares shows up
+there. On the Mac, turn on System Settings > General > Sharing >
+Printer Sharing for each printer you want. The Mac shows its printers
+only to a user name that's an account on the Mac, so if your Mac
+account's name differs from your VM user's, set `MACOS_PRINT_USER` to
+it in `config.local.sh` and re-run `vm-setup.sh`. If the VM's print
+dialog shows no printers, check those two things first.
+
 ## The local AI engine's models
 
 Each host has its own list of models, `models.local.yaml` (gitignored).
