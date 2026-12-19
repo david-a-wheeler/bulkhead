@@ -65,6 +65,13 @@ PI_MIN="1.3.0"
 PI_PIN=""
 GOOSE_MIN="v1.59.2"
 GOOSE_PIN=""
+# Gemini CLI (npm versions like "0.74.1") and the Antigravity CLI, agy
+# (release tags like "1.6.1"), if you install them (vm-setup.sh asks).
+# The Antigravity GUIs have neither: they just wait INFER_COOLING_DAYS.
+GEMINI_MIN=""
+GEMINI_PIN=""
+AGY_MIN=""
+AGY_PIN=""
 # Whether vm-setup.sh installs goose's desktop app (for compart
 # goose-gui), from the same release as the CLI: "yes" or "no" (which
 # removes it). It's about 490 MB installed, since it bundles Electron.

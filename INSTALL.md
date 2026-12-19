@@ -72,6 +72,19 @@ Settings > QEMU in UTM if it's not showing up in `~/.ssh/config`. If
 `ssh-copy-id` failed for a VM (host-setup.sh prints a warning naming it),
 re-run `./host-setup.sh` once the VM's actually reachable.
 
+## Optional agents: Gemini CLI and Antigravity
+
+`vm-setup.sh` asks once (per VM) whether to install each of Gemini CLI
+(`gemini`), the Antigravity CLI (`agy`), the Antigravity App, and the
+Antigravity IDE, and remembers your answers in `confirmations/`, so
+re-runs don't ask. To be asked again, run `./vm-setup.sh --ask-again`
+(or delete one answer's file there). It keeps whichever are installed
+current, root-owned in `/usr/local`, so every compartment shares one
+copy that no agent can change. They don't update themselves; re-run
+`vm-setup.sh` to update them (each waits `INFER_COOLING_DAYS` after
+its release). Google publishes no checksums for the two Antigravity
+GUIs, so for them we rely on HTTPS alone.
+
 ## The local AI engine's API key
 
 `host-setup.sh` creates the engine's API key in

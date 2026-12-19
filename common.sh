@@ -174,7 +174,7 @@ version_older() {
 }
 # cooled_release REPO TAG_REGEX [FILE...]: print the tag of the newest
 # release (not a draft or prerelease) whose tag matches TAG_REGEX (which
-# must start with ^v), that's at least INFER_COOLING_DAYS old, and that
+# starts with ^v if the tags do), that's at least INFER_COOLING_DAYS old, and that
 # has each release file FILE unreplaced (see asset_replaced); or nothing
 # if none of the 20 newest matching tags is. In a FILE, @VERSION@ stands
 # for the tag without its "v". It says which releases it skips for their
@@ -187,7 +187,9 @@ cooled_release() {
   cr_repo="$1"
   cr_regex="$2"
   shift 2
-  github_api "$cr_repo/git/matching-refs/tags/v" > "$release_tmp/tags.json" || return 1
+  # List only the tags starting with "v" when those are all we want.
+  case "$cr_regex" in '^v'*) cr_prefix=v ;; *) cr_prefix="" ;; esac
+  github_api "$cr_repo/git/matching-refs/tags/$cr_prefix" > "$release_tmp/tags.json" || return 1
   tags="$(jq -r --arg re "$cr_regex" '
     [.[].ref | ltrimstr("refs/tags/") | select(test($re))]
     | sort_by(ltrimstr("v") | split(".") | map(tonumber)) | reverse | .[:20][]' \
