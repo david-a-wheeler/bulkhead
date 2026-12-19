@@ -80,7 +80,10 @@ harness's wrapper or config:
 
 `compart/` is a clone of Compart, its own project, with its own git
 repository: commit a change to it there (`cd compart`), separately
-from bulkhead's. It's meant for anyone, so nothing in it may depend on the
+from bulkhead's. Before you change anything in `compart/`, read
+`compart/AGENTS.md`; its rules apply there too (e.g., every agent
+harness's transcripts must be copied, which goes for ours in
+`compart-site/harnesses/` as well). It's meant for anyone, so nothing in it may depend on the
 rest of bulkhead (the Mac, the local engine, the secrets server,
 `vm-setup.sh`, or `~/.config/bulkhead`); `compart/ci.sh` checks for
 the obvious cases. bulkhead adds what it alone needs through Compart's
