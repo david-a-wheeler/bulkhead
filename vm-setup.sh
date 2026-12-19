@@ -391,18 +391,6 @@ install_npm_tool() {
   rm -rf "${TMPDIR:?}/$nt_name"
 }
 install_npm_tool pi PI "$pi_package" "$PI_MIN" "$PI_PIN"
-npm install -g --prefix "$TMPDIR/pi" --ignore-scripts --no-audit --no-fund \
-  --cache "$npm_cache" --before "$pi_before" "$pi_spec"
-if ! diff -rq --no-dereference "$TMPDIR/pi/lib/node_modules/$pi_package" "$pi_dir" >/dev/null 2>&1; then
-  sudo mkdir -p "$(dirname "$pi_dir")"
-  install_root_tree "$TMPDIR/pi/lib/node_modules/$pi_package" "$pi_dir"
-  # A relative link (../lib/node_modules/...), so it works from here too.
-  sudo cp -P "$TMPDIR/pi/bin/pi" /usr/local/bin/pi
-  echo "Installed pi $(jq -r .version "$pi_dir/package.json")${pi_have:+ (was $pi_have)}."
-else
-  echo "pi $pi_have is already installed."
-fi
-rm -rf "${TMPDIR:?}/pi"
 
 # infer-models (what the engine serves now, for any client, checked by
 # infer-models.jq), and compart pi,
