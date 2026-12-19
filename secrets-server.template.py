@@ -514,8 +514,12 @@ class SecretsRequestHandler(BaseHTTPRequestHandler):
     res = subprocess.run(
         ["osascript", "-e", applescript], capture_output=True, text=True
     )
-    if res.stderr.strip():
-      log_event("warning", stderr_event, detail=res.stderr.strip())
+    # Pressing a dialog's cancel button (e.g., with Escape) makes osascript
+    # fail with error -128 ("User canceled") instead of naming the button.
+    # That's an ordinary answer, not a dialog that failed to display.
+    err = res.stderr.strip()
+    if err and "(-128)" not in err:
+      log_event("warning", stderr_event, detail=err)
     return res.stdout
 
   def show_approval_prompt(self, prompt_text: str,
@@ -538,12 +542,16 @@ class SecretsRequestHandler(BaseHTTPRequestHandler):
     a session nobody's actually looked at yet; once you've approved
     anything in it, later prompts in that same shell go back to the
     quick-approve default.
+
+    "Deny" is also the cancel button, so Escape (or Cmd-period) denies,
+    whichever button is the default.
     """
     default_button = "Authorize" if default_authorize else "Deny"
     applescript = (
         f'display dialog "{prompt_text}" with title'
         f' "{_applescript_escape(title)}"'
         f' buttons {{"Deny", "Authorize"}} default button "{default_button}"'
+        ' cancel button "Deny"'
     )
     stdout = self._run_dialog(applescript, "approval_dialog_stderr")
     return "button returned:Authorize" in stdout

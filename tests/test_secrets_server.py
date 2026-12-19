@@ -10,7 +10,9 @@ identifier - a hyphen isn't legal in one.
 """
 import os
 import sys
+import subprocess
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from render_helper import render_and_import
@@ -174,6 +176,46 @@ class SessionApprovalTrackingTests(unittest.TestCase):
   def test_different_sessions_tracked_independently(self):
     self.server.mark_session_approved("session-a")
     self.assertFalse(self.server.session_previously_approved("session-b"))
+
+
+class ApprovalDialogTests(unittest.TestCase):
+  """show_approval_prompt(): "Deny" is the cancel button, so Escape denies.
+  osascript reports a cancel as error -128 rather than a button name; that
+  must count as a denial without logging a dialog-failure warning."""
+
+  def setUp(self):
+    self.server = load_secrets_server()
+    cls = self.server.SecretsRequestHandler
+    self.handler = cls.__new__(cls)
+
+  def prompt(self, stdout="", stderr="", returncode=0):
+    result = subprocess.CompletedProcess([], returncode, stdout, stderr)
+    with mock.patch.object(self.server.subprocess, "run",
+                           return_value=result) as run, \
+         mock.patch.object(self.server, "log_event") as log:
+      approved = self.handler.show_approval_prompt("Release a secret?")
+    return approved, run.call_args[0][0][2], log
+
+  def test_deny_is_the_cancel_button(self):
+    _, applescript, _ = self.prompt(stdout="button returned:Deny\n")
+    self.assertIn('cancel button "Deny"', applescript)
+
+  def test_authorize_approves(self):
+    approved, _, log = self.prompt(stdout="button returned:Authorize\n")
+    self.assertTrue(approved)
+    log.assert_not_called()
+
+  def test_escape_denies_without_warning(self):
+    approved, _, log = self.prompt(
+        stderr="execution error: User canceled. (-128)\n", returncode=1)
+    self.assertFalse(approved)
+    log.assert_not_called()
+
+  def test_other_osascript_errors_are_logged(self):
+    approved, _, log = self.prompt(
+        stderr="execution error: Not authorized. (-1743)\n", returncode=1)
+    self.assertFalse(approved)
+    log.assert_called_once()
 
 
 if __name__ == "__main__":
