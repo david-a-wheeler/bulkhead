@@ -21,6 +21,8 @@
 # shellcheck shell=sh disable=SC2034,SC2154 # compart uses profile, and sets harness_mode and site before sourcing this file.
 profile=bulkhead-goose-gui
 [ "$harness_mode" = run ] || return 0
+# Chromium's messages are noise on your terminal; compart logs them.
+log_output=true
 # shellcheck source=SCRIPTDIR/../engine.sh
 . "$site/engine.sh"
 engine_need_file "$bulkhead_lib/goose-llama-swap.jq"
