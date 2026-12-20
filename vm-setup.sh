@@ -79,13 +79,14 @@ echo "== Installing base packages =="
 # and jq (secrets-client, and rotate-heroku-key.sh), ripgrep (pi's
 # search), wl-clipboard (e.g., Claude Code's image pasting),
 # speech-dispatcher, alsa-utils, and python3-venv (speech, with Piper),
-# bubblewrap and passt (compart), gawk (ci.sh's awk lint), weston,
+# bubblewrap, passt, and wamerican (compart; the last names its
+# decoys), gawk (ci.sh's awk lint), weston,
 # wayland-utils, xwayland, xclip, and python3-xlib (compart's display),
 # and pandoc and poppler-utils (pages and PDFs as text, for agents).
 apt_get update
 apt_get install -y openssh-server nftables curl cups \
   qemu-guest-agent git shellcheck make build-essential vim python3 jq \
-  ripgrep wl-clipboard speech-dispatcher alsa-utils python3-venv bubblewrap passt \
+  ripgrep wl-clipboard speech-dispatcher alsa-utils python3-venv bubblewrap passt wamerican \
   gawk weston wayland-utils xwayland xclip python3-xlib pandoc poppler-utils
 
 echo "== Enabling services =="
