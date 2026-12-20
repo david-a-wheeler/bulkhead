@@ -58,9 +58,6 @@ What each file in this repository does. For what bulkhead is, see
   one discarding the others' context.
 - `openshell.md`: what OpenShell (a CNCF agent sandbox) can and can't
   do, and its pros and cons compared with nono for bulkhead.
-- `research.md`: summaries of outside research on running local AI
-  securely, and lessons we aren't using yet. Its survey of other AI
-  agent sandboxes is in `compart/other-sandboxes.md`.
 - `infer-check.sh`: run on the Mac to check that the engine really
   serves each model (a few tokens, or one image to look at), showing
   why when one fails.
@@ -165,7 +162,10 @@ What each file in this repository does. For what bulkhead is, see
   what it is and how to install it; `compart/compartments.md`, which
   says what a compartment does, how it's built, what's in the
   repository, and what install changes; and `compart/design.md`, which
-  records its design decisions and why. `vm-setup.sh` runs its
+  records its design decisions and why. Its
+  `research/sandbox-survey.md` surveys other agent sandboxes and our
+  research on running AI (including the local engine) securely, with
+  lessons we aren't using yet. `vm-setup.sh` runs its
   `install.sh`. To have its `tests/compartment-test.sh` check our
   goose-gui's profile too, run it with
   `COMPART_TEST_EXTRA_PROFILES=bulkhead-goose-gui`.
