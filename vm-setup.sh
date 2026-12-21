@@ -6,7 +6,8 @@
 # in line with config.sh, never accumulates changes.
 #
 # Needs sudo (apt, systemctl, writing /etc/nftables.conf, /etc/cups/cupsd.conf,
-# /etc/cups/client.conf, /usr/local/bin). Does not touch secrets; see
+# /etc/cups/client.conf, /etc/crypttab, /etc/fstab, /etc/tmpfiles.d,
+# /usr/local/bin). Does not touch secrets; see
 # host-secrets.sh, run on the macOS host, for that.
 set -eu
 
@@ -176,6 +177,52 @@ for unit in avahi-daemon.socket avahi-daemon.service cups-browsed.service; do
       ;;
   esac
 done
+
+echo "== Encrypting swap, with zswap in front =="
+# Swapped-out pages can hold agents' transcripts and secrets, and
+# compart's ephemeral sessions promise their data stays in RAM. Plaintext
+# swap would land in the VM's disk image, and from there in the Mac's
+# backups and APFS snapshots, which FileVault protects only while the Mac
+# is off. So swap is encrypted with a key made fresh at each boot
+# (crypttab's "swap" option), and is unreadable after a reboot. zswap
+# keeps swapped pages compressed in RAM, writing the coldest to swap once
+# its pool reaches 20% of RAM (a cap, not a reservation). lz4 is fast and
+# gives up quickly on data that doesn't compress. We use zswap, not zram,
+# since zram keeps whatever arrived first and sends busier pages to disk.
+swap_file=/swap.img
+if grep -q '^cryptswap[[:space:]]' /etc/crypttab 2> /dev/null; then
+  echo "Swap: already encrypted; nothing to do."
+elif [ ! -f "$swap_file" ] || [ -L "$swap_file" ] || ! grep -q "^${swap_file}[[:space:]]" /etc/fstab; then
+  echo "Swap: no $swap_file in /etc/fstab; nothing to encrypt."
+elif [ "$(awk '/^SwapTotal:/ { t = $2 } /^SwapFree:/ { f = $2 } /^MemAvailable:/ { a = $2 }
+    END { print (t - f + 524288 < a) ? "fits" : "no" }' /proc/meminfo)" != fits ]; then
+  echo "Swap: not encrypted yet: what's swapped out won't fit back in RAM; rerun after a reboot."
+else
+  sudo cp -p /etc/fstab /etc/fstab.bulkhead-bak
+  ! swapon --show=NAME --noheadings | grep -qx "$swap_file" || sudo swapoff "$swap_file"
+  # In place, so the old plaintext is gone, not just unlinked.
+  echo "Swap: overwriting $swap_file's old plaintext with zeros; this can take a minute."
+  sudo shred -n 0 -z "$swap_file"
+  echo "cryptswap $swap_file /dev/urandom swap,cipher=aes-xts-plain64,size=512" |
+    sudo tee -a /etc/crypttab > /dev/null
+  sudo sed -i "s|^${swap_file}[[:space:]].*|/dev/mapper/cryptswap none swap sw 0 0|" /etc/fstab
+  sudo systemctl daemon-reload
+  sudo systemctl start dev-mapper-cryptswap.swap
+  echo "Swap: now encrypted, with a new key each boot; the old plaintext is erased (/etc/fstab.bulkhead-bak has the old fstab)."
+fi
+printf '%s\n' "# Written by bulkhead's vm-setup.sh (see its comments on swap)." \
+  "w /sys/module/zswap/parameters/compressor - - - - lz4" \
+  "w /sys/module/zswap/parameters/max_pool_percent - - - - 20" \
+  "w /sys/module/zswap/parameters/enabled - - - - Y" > "$TMPDIR/zswap.conf"
+if cmp -s "$TMPDIR/zswap.conf" /etc/tmpfiles.d/bulkhead-zswap.conf; then
+  echo "zswap: already set up; nothing to do."
+else
+  sudo install -m 644 "$TMPDIR/zswap.conf" /etc/tmpfiles.d/bulkhead-zswap.conf
+  sudo systemd-tmpfiles --create /etc/tmpfiles.d/bulkhead-zswap.conf
+  z=/sys/module/zswap/parameters
+  echo "zswap: now enabled=$(cat "$z/enabled"), compressor $(cat "$z/compressor"), $(cat "$z/max_pool_percent")% cap."
+fi
+rm -f "$TMPDIR/zswap.conf"
 
 echo "== Installing/updating nono =="
 # A separate script, so you can also update nono without the rest of
