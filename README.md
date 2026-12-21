@@ -202,7 +202,7 @@ of the design isn't tied to those.
   [compart/compartments.md](compart/compartments.md): compartments,
   dossiers, and how they're built and tested.
 - [local-ai-plan.md](local-ai-plan.md): the local inference engine's
-  design and history.
+  design (its history is in `archive/`).
 - [compart/design.md](compart/design.md): Compart's design decisions,
   and why; its `history/` holds the design notes they came from (e.g.,
   the network policy's and the threat model's).

@@ -314,7 +314,7 @@ me="$(id -un)"
 # is caught too.
 # check_profile FILE: a few checks that the sandbox profile FILE blocks
 # what matters most. Run as you, with no listener needed. (The trial in
-# local-ai-plan.md's "Test results" checked more.)
+# archive/local-ai-history.md's "Test results" checked more.)
 check_profile() {
   if ! /usr/bin/sandbox-exec -f "$1" /usr/bin/true; then
     echo "FAIL: the sandbox profile doesn't load" >&2

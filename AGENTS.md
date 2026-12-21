@@ -21,10 +21,11 @@ Don't read the long docs up front; look things up as you need them:
   which runs each agent in its workspace's compartment. Its
   `compartments.md` (long) says how compartments work.
 - `architecture.md`: why the security design is the way it is.
-- `local-ai-plan.md` (long): the inference engine's design notes and
-  history. Read only the section you need.
+- `local-ai-plan.md` (long): the inference engine's design. Read only
+  the section you need.
 - `goose.md`: goose's own security checks, and how it fits here.
-- `model-candidates.md`: notes on candidate models. Rarely relevant.
+- `archive/`: history and set-aside plans (e.g., candidate models).
+  Rarely relevant.
 
 You're probably running inside one of those VMs, under nono, right now.
 So you can't run the host-side scripts (they're macOS-only), and you

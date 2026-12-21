@@ -56,13 +56,6 @@ What each file in this repository does. For what bulkhead is, see
 - `initial-models.yaml`: the models a new host starts with, with their
   sampling defaults and files, in llama-swap's format. Its opening
   comment has the rules for `models.local.yaml`.
-- `model-candidates.md`: local models worth considering, mainly for
-  code and math, with their trade-offs and sources.
-- `multi-agent-plan.md`: options (not yet implemented) for serving a
-  main agent and several sub-agents from one local model without each
-  one discarding the others' context.
-- `openshell.md`: what OpenShell (a CNCF agent sandbox) can and can't
-  do, and its pros and cons compared with nono for bulkhead.
 - `infer-check.sh`: run on the Mac to check that the engine really
   serves each model (a few tokens, or one image to look at), showing
   why when one fails.
@@ -283,9 +276,20 @@ What each file in this repository does. For what bulkhead is, see
 - `TODO.md`: work we mean to do, not yet planned in detail.
 - `goose.md`: what goose's own security checks do, why ours are
   stronger, and how goose fits in a compartment.
-- `archive/`: plans that are done, kept for their reasoning and
-  lessons (e.g., `vm-memory-reclaim.md` on why VMs can't give a Mac RAM
-  back). Compart's design notes are in `compart/history/`.
+- `archive/`: plans that are done or set aside, and history, kept for
+  their reasoning and lessons. Rarely needed:
+  - `local-ai-history.md`: the local engine's state, implementation,
+    measurements, and remaining work, as of October 2026
+    (`local-ai-plan.md` has the design).
+  - `model-candidates.md`: local models considered, mainly for code
+    and math, with their trade-offs and sources.
+  - `multi-agent-plan.md`: options (never implemented) for serving a
+    main agent and several sub-agents from one local model.
+  - `openshell.md`: what OpenShell (a CNCF agent sandbox) can and can't
+    do, compared with nono for bulkhead.
+  - `vm-memory-reclaim.md`: why VMs can't give a Mac RAM back.
+
+  Compart's design notes are in `compart/history/`.
 - `nftables.template.conf`: VM egress firewall ruleset.
 - `vm-bash-aliases-block.sh`: the managed block installed into each VM's
   `~/.bash_aliases`: editor and `BULKHEAD_AUTH_SESSION` (none inside a
