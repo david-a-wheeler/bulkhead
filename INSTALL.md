@@ -15,8 +15,8 @@ does, see [FILES.md](FILES.md).
   `config.local.sh.example` to `config.local.sh` and edit that, rather
   than `config.sh`. To keep settings that are the same on every
   machine in this repository, see [people/README.md](people/README.md).
-  `config.sh`'s personal choices (e.g., `PROSE_STYLE` and `SPEECH`)
-  default to `no`.
+  `config.sh`'s `PARTS` chooses which parts of bulkhead to set up
+  (e.g., the local AI engine, or goose); see its comments.
 
 ## Keeping machines up to date
 

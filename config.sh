@@ -22,14 +22,23 @@ GIT_USER_EMAIL=""
 # on the machine running the script.
 VM_USER="$(id -un)"
 
-# Personal choices, each "yes" or "no". "no" skips the step; it doesn't
-# undo one an earlier run did (except GOOSE_GUI, below).
-# PROSE_STYLE: check what agents write (Claude Code's hook, a pi
-# extension, and every repository's commit-msg hook) with
-# check-prose-style, which flags AI-writing tells (e.g., em dashes).
-# SPEECH: Piper (local text-to-speech) as speech-dispatcher's voice.
-PROSE_STYLE="no"
-SPEECH="no"
+# The parts of bulkhead that host-setup.sh and vm-setup.sh set up, besides
+# what every machine gets. Each sets up its piece on the Mac
+# (host-parts/NAME.sh), on each VM (vm-parts/NAME.sh), or both:
+#   secrets      the Mac's secrets server, and its clients on each VM.
+#   compart      Compart, which runs each agent in its compartment.
+#   engine       the Mac's local AI engine, and pi and infer-logs on VMs.
+#   goose        goose (needs secrets, to check its releases).
+#   goose-gui    goose's desktop app, too (about 490 MB, since it bundles
+#                Electron); leaving it out removes it.
+#   more-agents  Gemini CLI and Antigravity, each if you say so (asked once).
+#   prose-style  check what agents write (Claude Code's hook, a pi
+#                extension, and every repository's commit-msg hook) with
+#                check-prose-style, which flags AI-writing tells.
+#   speech       Piper (local text-to-speech) as speech-dispatcher's voice.
+# Leaving out a part skips it; except for goose-gui, it doesn't undo
+# what an earlier run did.
+PARTS="secrets compart engine goose more-agents"
 
 # The global instructions every harness on a VM gets, as
 # ~/.agents/AGENTS.md. The default only describes the environment; put
@@ -87,10 +96,6 @@ GEMINI_MIN=""
 GEMINI_PIN=""
 AGY_MIN=""
 AGY_PIN=""
-# Whether vm-setup.sh installs goose's desktop app (for compart
-# goose-gui), from the same release as the CLI: "yes" or "no" (which
-# removes it). It's about 490 MB installed, since it bundles Electron.
-GOOSE_GUI="no"
 # compart, which runs each agent in its workspace's compartment, is its
 # own project. bulkhead uses a clone of it in compart/ (which bulkhead's
 # git ignores); vm-setup.sh clones it from here if it's missing, but

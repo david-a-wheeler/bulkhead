@@ -5,7 +5,7 @@
 # starts its own copy of goose (as "goose serve") with these settings,
 # and shares the compartment's ~/.config/goose with compart goose, so
 # both see the same settings and sessions there. vm-setup.sh installs it
-# unless GOOSE_GUI in config.sh isn't "yes".
+# unless config.sh's PARTS lists goose-gui.
 #
 # bulkhead-goose-gui (nono-goose-gui-profile.json) adds the
 # app's own state. --no-sandbox: Chromium's sandbox can't start in a
@@ -28,7 +28,7 @@ log_output=true
 engine_need_file "$bulkhead_lib/goose-llama-swap.jq"
 gd_app=/usr/local/lib/goose-gui/Goose
 [ -x "$gd_app" ] ||
-  die "goose's desktop app isn't installed on this VM; set GOOSE_GUI=yes in config.local.sh, then run ./vm-setup.sh."
+  die "goose's desktop app isn't installed on this VM; add goose-gui to PARTS in config.local.sh, then run ./vm-setup.sh."
 [ -n "${WAYLAND_DISPLAY:-}" ] ||
   die "goose-gui needs a display; run it from a terminal on your desktop (or use compart goose)."
 engine_goose gui

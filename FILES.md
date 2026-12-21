@@ -28,7 +28,9 @@ What each file in this repository does. For what bulkhead is, see
 - `host-install.sh`: where the engine's files go, and installing them
   root-owned, each checked before it replaces the running engine's.
   `host-setup.sh` and `install-models.sh` source it.
-- `host-setup.sh`: host setup (macOS today).
+- `host-setup.sh`: host setup (macOS today): what every Mac gets, then
+  each part `config.sh`'s `PARTS` lists that has a file in `host-parts/`
+  (`secrets.sh`, the secrets server; `engine.sh`, the local AI engine).
 - `manage-models.sh`: manages the host's models, without sudo: `list`
   them; `add` a generalist from its GGUF file's Hugging Face link (with
   its vision projector, if the repository has one), or a specialist
@@ -113,12 +115,16 @@ What each file in this repository does. For what bulkhead is, see
   authorization for you (via `heroku-session`, so it never touches
   `~/.netrc`), since a fresh one gets minted every time and the old one
   would otherwise stay valid.
-- `vm-setup.sh`: guest VM setup (Ubuntu today).
+- `vm-setup.sh`: guest VM setup (Ubuntu today): what every VM gets
+  (packages, firewall, printing, encrypted swap, nono, git settings,
+  agent instructions, and the `prose-style` and `speech` parts), then
+  each part `PARTS` lists that has a file in `vm-parts/` (`secrets.sh`,
+  `compart.sh`, `engine.sh`, `goose.sh`, and `more-agents.sh`).
 - `vm-piper-install.sh`: installs Piper, a local neural text-to-speech
   engine, for you (no sudo) in `~/.local/share/piper`: the exact Python
   packages in `piper-requirements.txt`, the voices in `config.sh`'s
   `PIPER_VOICES` (pinned by SHA-256), and `speechd-piper`. Run by
-  `vm-setup.sh`.
+  `vm-setup.sh`, if `PARTS` lists `speech`.
 - `vm-speech-setup.sh`: makes Piper speech-dispatcher's default output
   module, so `spd-say` (and anything else that uses speech-dispatcher)
   speaks with the first `PIPER_VOICES` voice; espeak-ng stays available
@@ -237,8 +243,8 @@ What each file in this repository does. For what bulkhead is, see
   `~/.config/goose` with `compart goose`, so both see the same settings
   and sessions there. `vm-setup.sh` installs it in
   `/usr/local/lib/goose-gui`, from the same release as the CLI and
-  checked the same way, unless `GOOSE_GUI` in `config.sh` isn't
-  `yes`. It runs with `--no-sandbox`, since Chromium's own sandbox
+  checked the same way, if `config.sh`'s `PARTS` lists
+  `goose-gui`. It runs with `--no-sandbox`, since Chromium's own sandbox
   can't start in a compartment (see `compart/history/gui-plan.md`). You choose the
   provider and model in the app; a new compartment starts with
   `llama_swap` and the engine's default model. Since goose 1.60.1 lists
@@ -295,7 +301,7 @@ What each file in this repository does. For what bulkhead is, see
   session (e.g., ssh).
 - `git-commit-msg`: a commit-msg hook that checks commit messages with
   `check-prose-style`, in every repository (as Compart's site hook), if
-  `config.sh`'s `PROSE_STYLE` is `yes`.
+  `config.sh`'s `PARTS` lists `prose-style`.
 - `agents-AGENTS.md`: the default global instructions every harness
   shares (`config.sh`'s `AGENTS_MD` names the file to use), which only
   describe the environment. They're installed to each VM's `~/.agents/AGENTS.md` (agents run in the VMs,
@@ -311,8 +317,8 @@ What each file in this repository does. For what bulkhead is, see
 - `check-prose-style.sh`: a Claude Code `PreToolUse` hook that blocks
   `Write`/`Edit`/`NotebookEdit` calls introducing common AI-writing tells
   (em dashes, banned filler phrases, canned stock phrases). Installed to
-  each VM's `~/.claude/hooks/check-prose-style.sh` (if `PROSE_STYLE` is
-  `yes`) the same
+  each VM's `~/.claude/hooks/check-prose-style.sh` (if `PARTS` lists
+  `prose-style`) the same
   `install_unless_locally_newer` way as `agents-AGENTS.md` above, and
   wired into `~/.claude/settings.json`'s `hooks.PreToolUse` by
   `vm-setup.sh` (merged in via `jq`, so any other hand-edited settings

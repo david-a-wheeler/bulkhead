@@ -43,16 +43,7 @@ conf=$HOME/.config/speech-dispatcher
 [ -x "$piper_home/bin/speechd-piper" ] || die "no Piper; run vm-piper-install.sh first."
 command -v spd-say >/dev/null || die "no spd-say; install speech-dispatcher."
 
-# install_if_changed NEW DEST: move NEW to DEST unless they're the same.
 changed=false
-install_if_changed() {
-  if cmp -s "$1" "$2"; then
-    rm -f "$1"
-  else
-    mv "$1" "$2"
-    changed=true
-  fi
-}
 
 # The module: one AddVoice per installed PIPER_VOICES voice. Rate and
 # volume pass through unchanged (Multiply 100 means 1.0, since these
@@ -81,7 +72,7 @@ new=$TMPDIR/piper.conf.new
   done | awk '!seen[$0]++'
 } > "$new"
 grep -q '^AddVoice' "$new" || die "no PIPER_VOICES voice is installed; run vm-piper-install.sh."
-install_if_changed "$new" "$conf/modules/piper.conf"
+! install_if_changed "$new" "$conf/modules/piper.conf" || changed=true
 
 # speechd.conf: start from the system's, drop the block an older,
 # temporary script (,setup-spd-piper.sh) added, and add ours.
@@ -105,7 +96,7 @@ DefaultVoiceType "$default_type"
 EOF
 install_managed_block "$block" "$new"
 rm -f "$block"
-install_if_changed "$new" "$conf/speechd.conf"
+! install_if_changed "$new" "$conf/speechd.conf" || changed=true
 
 systemctl --user is-enabled --quiet speech-dispatcher.socket ||
   systemctl --user enable speech-dispatcher.socket

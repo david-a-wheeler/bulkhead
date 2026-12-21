@@ -360,6 +360,24 @@ git_config_set() {
     git config --global "$1" "$2"
 }
 
+# install_if_changed NEW DEST: replace DEST with NEW, unless they're the
+# same (then just remove NEW); true if DEST changed.
+install_if_changed() {
+  if [ -f "$2" ] && cmp -s "$1" "$2"; then
+    rm -f "$1"
+    return 1
+  fi
+  mv "$1" "$2"
+}
+
+# has_part NAME: whether config.sh's PARTS lists NAME.
+has_part() {
+  case " $PARTS " in
+    *" $1 "*) ;;
+    *) return 1 ;;
+  esac
+}
+
 # Sets the git config values that make git pleasant to use day-to-day.
 # GIT_USER_NAME/GIT_USER_EMAIL come from config.sh (if set); the rest are fixed
 # defaults worth having everywhere (fsck on transfer/fetch catches repo

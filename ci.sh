@@ -57,7 +57,7 @@ else
 fi
 
 # Plain scripts: no @@VAR@@ templating, safe to check as-is.
-PLAIN_SCRIPTS="config.sh people/dwheeler/config.sh common.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
+PLAIN_SCRIPTS="config.sh people/dwheeler/config.sh common.sh vm-parts/secrets.sh vm-parts/compart.sh vm-parts/engine.sh vm-parts/goose.sh vm-parts/more-agents.sh host-parts/secrets.sh host-parts/engine.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
 
 step "shellcheck (plain scripts)"
 # shellcheck disable=SC2086

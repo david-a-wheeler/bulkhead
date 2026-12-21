@@ -17,6 +17,4 @@
 # GIT_USER_NAME="Your Name"
 # GIT_USER_EMAIL="you@example.com"
 # VM_USER="yourusername"
-# PROSE_STYLE="yes"
-# SPEECH="yes"
-# GOOSE_GUI="yes"
+# PARTS="$PARTS prose-style"

@@ -45,6 +45,10 @@ any time; they converge the machine to match `config.sh` (plus any
   appending or overwriting directly.
 - Cleanup of older layouts must be harmless when there's nothing to
   clean up.
+- Put what only some people want in a part (`config.sh`'s `PARTS`), in
+  `host-parts/` or `vm-parts/`, and what every machine needs in the
+  setup script itself. A part may use the setup script's helpers, but
+  not another part's.
 
 ## Setup scripts can break a running nono sandbox
 

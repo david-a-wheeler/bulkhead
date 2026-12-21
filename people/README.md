@@ -32,7 +32,7 @@ git so a `git pull` brings them to the Mac and every VM. For example,
    GIT_USER_EMAIL="you@example.com"
    VM_USER="yourname"
    AGENTS_MD="$SCRIPT_DIR/people/NAME/AGENTS.md"
-   PROSE_STYLE="yes"
+   PARTS="$PARTS prose-style"
    ```
 
 4. Commit both files, and push them to your fork.
