@@ -299,13 +299,13 @@ fetch_asset() {
   fi
 }
 # install_root_tree SRC DEST: copy directory SRC to DEST, owned by
-# root and writable only by root, with no setuid or setgid bits, so no
+# root and group 0 (Linux's root, macOS's wheel), writable only by root, with no setuid or setgid bits, so no
 # agent can change it. It's copied beside the old one, then swapped in,
 # so a failure leaves the old one working.
 install_root_tree() {
   sudo rm -rf "${2:?}.new"
   sudo cp -R "$1" "$2.new"
-  sudo chown -R root:root "$2.new"
+  sudo chown -R root:0 "$2.new"
   sudo chmod -R go-w,u-s,g-s "$2.new"
   sudo rm -rf "$2"
   sudo mv "$2.new" "$2"
@@ -341,6 +341,32 @@ unpacked_tree_ok() {
   [ -z "$bad" ] && return 0
   printf '%s\n' "$bad" | sed 's/^/  unsafe file: /' >&2
   return 1
+}
+
+# unpack_checked ARCHIVE DIR [TAR-OPTION...]: unpack ARCHIVE (a zip, or
+# a tarball tar can read) into DIR, which mustn't exist yet, passing
+# TAR-OPTIONs to tar (e.g., a member to unpack). Fails, saying why, if
+# ARCHIVE has a name that could unpack outside DIR (archive_names_ok) or
+# contents that could reach outside it (unpacked_tree_ok).
+unpack_checked() {
+  uc_archive="$1" uc_dir="$2"
+  shift 2
+  case "$uc_archive" in
+    *.zip) unzip -Z1 "$uc_archive" ;;
+    *) tar tf "$uc_archive" ;;
+  esac > "$uc_dir.names" || { echo "ERROR: can't list $uc_archive." >&2; return 1; }
+  uc_ok=true
+  archive_names_ok < "$uc_dir.names" || uc_ok=false
+  rm -f "$uc_dir.names"
+  "$uc_ok" ||
+    { echo "ERROR: $uc_archive has names that could unpack outside its directory." >&2; return 1; }
+  mkdir "$uc_dir"
+  case "$uc_archive" in
+    *.zip) unzip -q "$uc_archive" -d "$uc_dir" ;;
+    *) tar xf "$uc_archive" -C "$uc_dir" "$@" ;;
+  esac || { echo "ERROR: can't unpack $uc_archive." >&2; return 1; }
+  unpacked_tree_ok "$uc_dir" ||
+    { echo "ERROR: $uc_archive has links or special files that could reach outside it." >&2; return 1; }
 }
 
 # Usage: infer_engine_answers <api-key>

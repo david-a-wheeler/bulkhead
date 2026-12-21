@@ -14,57 +14,18 @@ Rendered from secrets-server.template.py by host-setup.sh: edit the
 template, not the installed copy, since a re-run of host-setup.sh
 overwrites this file.
 
-Only secrets stored under Keychain's "@@KEYCHAIN_PREFIX@@" prefix are ever
-served (see get_secret_from_keychain()). This is the entire access-control
-list: there's no separate allowlist to maintain, so adding a new servable
-secret is just "host-secrets.sh set <name>" on the host, nothing else. A
-request for a name that was never stored under the prefix looks exactly
-like "not found": denied by construction, not by a check that could be
-forgotten.
-
-A secret can also be locked to one specific VM by storing it under
-"<name>@<vm-hostname>" (still under the KEYCHAIN_PREFIX) instead of the
-plain "<name>": see resolve_vm_hostname() and _resolve(). The VM's
-identity is resolved from the request's real network source IP
-cross-referenced against `utmctl ip-address`, the same source of truth
-host-setup.sh already uses for ~/.ssh/config, so no separate credential is
-distributed to VMs to identify themselves.
-
-Separately, a secret can be marked as releasable without a human
-approval dialog by storing it under "<name>!" instead of "<name>" (the
-two compose: "<name>@<vm-hostname>!" is both locked and dialog-free);
-see needs_confirmation() and _resolve(). Every secret defaults to
-requiring approval, so this only ever happens by deliberately choosing
-that name at `host-secrets.sh set` time, and `host-secrets.sh list`
-shows it directly, with nothing else to keep in sync. Only ever use this
-for a secret that leaking does meaningfully no more harm than having no
-secret at all (see GH_PUBLIC_TOKEN in rotate-github-pat.sh).
-
-The approval dialog itself defaults to Deny the first time a given
-session id shows up, and to Authorize once that session has had a prior
-approval; see session_previously_approved(). This is tracked purely in
-memory for this process's lifetime, not persisted anywhere: it's a
-dialog-default convenience, not a security boundary (a missing or empty
-session is still always denied outright, above), so there's nothing
-wrong with forgetting it on every server restart.
-
-Logs one JSON object per line to stdout (see log_event) for every request
-this handles, approved/denied/errored, not just crashes. This exists
-because of a real incident: the process was alive and correctly bound (the
-actual cause turned out to be the VM's own egress firewall missing a rule
-for this port; see nftables.template.conf), but the LaunchAgent's log
-files sat empty the whole time regardless, which wasted real time
-diagnosing "is it even receiving requests." Now every request leaves a
-line, flushed immediately, whether or not anything goes wrong.
-
-To test connectivity or the approval dialog itself without ever touching
-the real secret, set "dry_run": true in a /secret request; see
-_handle_secret_dry_run. This exists because of a second incident on the
-same day: a raw curl test against a real request printed an actual token
-in plaintext. dry_run makes that a non-issue by construction, not by
-remembering to redact output: the server never reads the secret's value
-out of Keychain at all when dry_run is set, so there's nothing to expose
-regardless of how the response gets displayed.
+architecture.md says why it works this way. In brief:
+- Only secrets stored under Keychain's "@@KEYCHAIN_PREFIX@@" prefix are
+  served; a name never stored there looks like "not found".
+- "<name>@<vm-hostname>" locks a secret to one VM, which we identify by
+  the request's source address and `utmctl ip-address`; "<name>!" needs
+  no dialog. They compose; see _resolve().
+- The dialog defaults to Deny until a session has had an approval (in
+  memory only; a missing session is always denied).
+- With "dry_run": true, we never read the secret's value, so testing
+  can't expose it.
+- Every request logs one JSON line to stdout (see log_event), flushed at
+  once, so you can tell whether requests arrive at all.
 """
 import json
 import re
@@ -336,20 +297,10 @@ class SecretsRequestHandler(BaseHTTPRequestHandler):
     vm_hostname = resolve_vm_hostname(client_ip)
 
     if "@" in secret_name or "!" in secret_name:
-      # A well-behaved client only ever sends a plain logical name: both
-      # the "@vm-hostname" suffix (a VM-locked Keychain entry) and the
-      # "!" suffix (a no-confirmation entry; see _resolve) are
-      # server-side details, never something a client supplies itself.
-      # Without this check, a client could send "somename@othervm" or
-      # "somename!" directly and the fallback lookup in _resolve would
-      # treat that whole string as an opaque name and find it verbatim,
-      # silently defeating VM-locking or the confirmation dialog. Always
-      # denied either way, but this gets its own alert dialog (not the
-      # normal approve/deny one) rather than looking like an ordinary
-      # "not found," since it's either a misconfigured client or a
-      # deliberate attempt to name another secret's locked or
-      # no-confirmation variant directly, and a human should notice
-      # regardless of which it turns out to be.
+      # Only the server adds these suffixes (see _resolve). Sent by a
+      # client, "name@othervm" or "name!" would match verbatim, defeating
+      # VM-locking or the dialog. So we deny it, with an alert you'll
+      # notice, since it's a misconfigured client or an attack.
       log_event(
           "warning", "secret_denied", reason="secret_name_contains_at_or_bang",
           client=client_ip, vm=vm_hostname or "unknown",
@@ -371,105 +322,29 @@ class SecretsRequestHandler(BaseHTTPRequestHandler):
       )
       return
 
+    # With "dry_run": true, the same flow, except that we never read the
+    # secret's value (see the module docstring), so no response has it.
     dry_run = bool(payload.get("dry_run", False))
+    extra = {"dry_run": True} if dry_run else {}
+    who = dict(client=client_ip, vm=vm_hostname or "unknown",
+               secret_name=secret_name, session=session_id[:8], **extra)
     if dry_run:
-      self._handle_secret_dry_run(
-          client_ip, vm_hostname, secret_name, session_id, repo_path,
-          context_info,
-      )
-      return
-
-    secret = get_secret_from_keychain(secret_name, vm_hostname)
-    if not secret:
-      log_event(
-          "error", "secret_error", reason="keychain_secret_not_found",
-          client=client_ip, vm=vm_hostname or "unknown", secret_name=secret_name,
-      )
-      self._respond(
-          {"status": "error", "reason": "Keychain secret not found"}, 500
-      )
-      return
-
-    new_session = not session_previously_approved(session_id)
-    prompt_text = (
-        f"Secrets Server Request\n\n"
-        + (
-            "NEW SESSION: no request from this session id has been "
-            "approved yet this run.\n\n" if new_session else ""
-        )
-        + f"Secret: {_applescript_escape(secret_name)}\n"
-        f"Requesting VM: {_applescript_escape(vm_hostname or 'unknown')}\n"
-        f"Target Path: {_applescript_escape(repo_path)}\n"
-        f"Local Context: {_applescript_escape(context_info)}\n"
-        f"Session ID: {_applescript_escape(session_id[:8])}...\n\n"
-        f"Authorize access for this operation?"
-    )
-
-    if needs_confirmation(secret_name, vm_hostname):
-      log_event(
-          "info", "secret_prompt_shown", client=client_ip,
-          vm=vm_hostname or "unknown", secret_name=secret_name,
-          session=session_id[:8], path=repo_path, new_session=new_session,
-      )
-      approved = self.show_approval_prompt(
-          prompt_text, default_authorize=not new_session
-      )
-      if approved:
-        mark_session_approved(session_id)
+      found = keychain_secret_exists(secret_name, vm_hostname)
     else:
-      log_event(
-          "info", "secret_auto_approved", client=client_ip,
-          vm=vm_hostname or "unknown", secret_name=secret_name,
-          session=session_id[:8], path=repo_path,
-      )
-      approved = True
-
-    if approved:
-      log_event(
-          "info", "secret_approved", client=client_ip,
-          vm=vm_hostname or "unknown", secret_name=secret_name,
-          session=session_id[:8],
-      )
-      self._respond({"status": "approved", "token": secret}, 200)
-    else:
-      log_event(
-          "info", "secret_denied", reason="user_rejected", client=client_ip,
-          vm=vm_hostname or "unknown", secret_name=secret_name,
-          session=session_id[:8],
-      )
+      found = secret = get_secret_from_keychain(secret_name, vm_hostname)
+    if not found:
+      log_event("error", "secret_error", reason="keychain_secret_not_found",
+                **who)
       self._respond(
-          {"status": "denied", "reason": "User rejected request"}, 403
-      )
-
-  def _handle_secret_dry_run(self, client_ip, vm_hostname, secret_name,
-                              session_id, repo_path, context_info):
-    """Exercises the full approval flow (Keychain lookup, dialog) without
-    ever reading the secret's actual value; see keychain_secret_exists().
-    The response has no "token" field either way, so there's nothing in it
-    that could ever put a real secret in a terminal or a log by accident.
-    This is the sanctioned way to test connectivity or the approval dialog:
-    always set "dry_run": true rather than curling /secret directly with a
-    real request; see the incident noted in git log around this file.
-    """
-    if not keychain_secret_exists(secret_name, vm_hostname):
-      log_event(
-          "error", "secret_error", reason="keychain_secret_not_found",
-          client=client_ip, vm=vm_hostname or "unknown",
-          secret_name=secret_name, dry_run=True,
-      )
-      self._respond(
-          {
-              "status": "error",
-              "reason": "Keychain secret not found",
-              "dry_run": True,
-          },
+          {"status": "error", "reason": "Keychain secret not found", **extra},
           500,
       )
       return
 
     new_session = not session_previously_approved(session_id)
     prompt_text = (
-        f"TEST REQUEST: dry run, no secret will be released\n\n"
+        ("TEST REQUEST: dry run, no secret will be released\n\n"
+         if dry_run else "Secrets Server Request\n\n")
         + (
             "NEW SESSION: no request from this session id has been "
             "approved yet this run.\n\n" if new_session else ""
@@ -479,31 +354,34 @@ class SecretsRequestHandler(BaseHTTPRequestHandler):
         f"Target Path: {_applescript_escape(repo_path)}\n"
         f"Local Context: {_applescript_escape(context_info)}\n"
         f"Session ID: {_applescript_escape(session_id[:8])}...\n\n"
-        f"This only tests connectivity and this dialog; nothing is "
-        f"released either way."
+        + ("This only tests connectivity and this dialog; nothing is "
+           "released either way." if dry_run
+           else "Authorize access for this operation?")
     )
+
     if needs_confirmation(secret_name, vm_hostname):
-      log_event(
-          "info", "secret_dry_run_prompt_shown", client=client_ip,
-          vm=vm_hostname or "unknown", secret_name=secret_name,
-          session=session_id[:8], path=repo_path, new_session=new_session,
-      )
+      log_event("info", "secret_prompt_shown", path=repo_path,
+                new_session=new_session, **who)
       approved = self.show_approval_prompt(
-          prompt_text, title="Secrets Server Gatekeeper (TEST)",
+          prompt_text,
+          title="Secrets Server Gatekeeper" + (" (TEST)" if dry_run else ""),
           default_authorize=not new_session,
       )
       if approved:
         mark_session_approved(session_id)
     else:
+      log_event("info", "secret_auto_approved", path=repo_path, **who)
       approved = True
-    log_event(
-        "info", "secret_dry_run_result", approved=approved, client=client_ip,
-        vm=vm_hostname or "unknown", secret_name=secret_name,
-        session=session_id[:8],
-    )
+
+    if not approved:
+      log_event("info", "secret_denied", reason="user_rejected", **who)
+      self._respond(
+          {"status": "denied", "reason": "User rejected request", **extra}, 403
+      )
+      return
+    log_event("info", "secret_approved", **who)
     self._respond(
-        {"status": "approved" if approved else "denied", "dry_run": True},
-        200 if approved else 403,
+        {"status": "approved", **(extra if dry_run else {"token": secret})}, 200
     )
 
   def _run_dialog(self, applescript: str, stderr_event: str) -> str:

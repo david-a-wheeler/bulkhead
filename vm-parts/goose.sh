@@ -63,11 +63,8 @@ fetch_goose() {
 if ! keep_release goose "$goose_have" "$goose_tag" "$GOOSE_PIN"; then
   echo "Downloading, checking, and installing goose $goose_tag${goose_have:+ (replacing $goose_have)}..."
   fetch_goose "$goose_file"
-  tar tzf "$release_tmp/$goose_file" > "$release_tmp/names"
-  archive_names_ok < "$release_tmp/names" || die "$goose_file has an unsafe file name."
-  mkdir "$release_tmp/unpack"
-  tar xzf "$release_tmp/$goose_file" -C "$release_tmp/unpack"
-  unpacked_tree_ok "$release_tmp/unpack" || die "$goose_file has an unsafe file."
+  unpack_checked "$release_tmp/$goose_file" "$release_tmp/unpack" ||
+    die "not installing $goose_file (see above)."
   [ -f "$release_tmp/unpack/goose" ] || die "$goose_file has no goose."
   sudo install -m 755 "$release_tmp/unpack/goose" /usr/local/bin/goose
   echo "Installed goose $goose_tag${goose_have:+ (was $goose_have)}."
@@ -99,14 +96,11 @@ elif ! keep_release "goose's desktop app" "$desktop_have" "$goose_tag" "$GOOSE_P
   fetch_goose "$desktop_file"
   dpkg-deb --fsys-tarfile "$release_tmp/$desktop_file" > "$release_tmp/desktop.tar"
   rm "$release_tmp/$desktop_file"
-  tar tf "$release_tmp/desktop.tar" > "$release_tmp/names"
-  archive_names_ok < "$release_tmp/names" || die "$desktop_file has an unsafe file name."
-  mkdir "$release_tmp/desktop"
-  tar xf "$release_tmp/desktop.tar" -C "$release_tmp/desktop" --no-same-permissions ./usr/lib/goose
+  unpack_checked "$release_tmp/desktop.tar" "$release_tmp/desktop" --no-same-permissions ./usr/lib/goose ||
+    die "not installing $desktop_file (see above)."
   rm "$release_tmp/desktop.tar"
   app="$release_tmp/desktop/usr/lib/goose"
   rm -f "$app/chrome-sandbox"
-  unpacked_tree_ok "$app" || die "$desktop_file has an unsafe file."
   [ -f "$app/Goose" ] && [ -f "$app/resources/bin/goose" ] ||
     die "$desktop_file has no Goose app."
   install_root_tree "$app" "$desktop_dir"

@@ -39,27 +39,22 @@ install_unpacked() {
     [ -f "$release_tmp/unpack/antigravity" ]; then
     ln -s antigravity "$release_tmp/unpack/$3"
   fi
-  unpacked_tree_ok "$release_tmp/unpack" || die "$1 has an unsafe file."
   [ -f "$release_tmp/unpack/$3" ] || die "$1 has no $3."
   printf '%s\n' "$4" > "$release_tmp/unpack/.bulkhead-version"
   install_root_tree "$release_tmp/unpack" "$2"
   rm -rf "${release_tmp:?}/unpack"
 }
 # unpack FILE [MEMBER]: unpack $release_tmp/FILE (or its MEMBER) into
-# $release_tmp/unpack, without its top directory if it has one, after
-# checking its names.
+# $release_tmp/unpack (see unpack_checked), without its top directory
+# if it has one.
 unpack() {
-  tar tzf "$release_tmp/$1" > "$release_tmp/names"
-  archive_names_ok < "$release_tmp/names" || die "$1 has an unsafe file name."
-  mkdir "$release_tmp/unpack"
-  if [ -n "${2:-}" ]; then
-    tar xzf "$release_tmp/$1" -C "$release_tmp/unpack" --no-same-permissions "$2"
-  elif [ "$(sed 's|/.*||' "$release_tmp/names" | sort -u | wc -l)" -eq 1 ]; then
-    tar xzf "$release_tmp/$1" -C "$release_tmp/unpack" --no-same-permissions --strip-components=1
-  else
-    tar xzf "$release_tmp/$1" -C "$release_tmp/unpack" --no-same-permissions
-  fi
-  rm "$release_tmp/$1"
+  up_file="$1"
+  shift
+  [ "$#" -gt 0 ] || [ "$(tar tzf "$release_tmp/$up_file" | sed 's|/.*||' | sort -u | wc -l)" -ne 1 ] ||
+    set -- --strip-components=1
+  unpack_checked "$release_tmp/$up_file" "$release_tmp/unpack" --no-same-permissions "$@" ||
+    die "not installing $up_file (see above)."
+  rm "$release_tmp/$up_file"
 }
 
 # The Antigravity CLI (agy), from its GitHub releases, checked like goose

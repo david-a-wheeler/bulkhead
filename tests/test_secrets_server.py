@@ -8,6 +8,7 @@ rendered and exec'd, or run standalone), this one IS a real Python
 module `unittest discover` imports by name, so it has to stay a valid
 identifier - a hyphen isn't legal in one.
 """
+import io
 import os
 import sys
 import subprocess
@@ -216,6 +217,54 @@ class ApprovalDialogTests(unittest.TestCase):
         stderr="execution error: Not authorized. (-1743)\n", returncode=1)
     self.assertFalse(approved)
     log.assert_called_once()
+
+
+class SecretRequestTests(unittest.TestCase):
+  """do_POST's /secret flow, with Keychain, the dialog, and the network
+  replaced. A dry run must never read a secret's value."""
+
+  def setUp(self):
+    self.server = load_secrets_server()
+    self.server.resolve_vm_hostname = lambda ip: "lftux"
+    self.server.secret_exists = lambda name: name == "bulkhead-TOKEN"
+    self.reads = []
+
+    def fake_read(name):
+      self.reads.append(name)
+      return "SECRET" if name == "bulkhead-TOKEN" else ""
+
+    self.server.retrieve_secret = fake_read
+
+  def post(self, payload, click=True):
+    cls = self.server.SecretsRequestHandler
+    handler = cls.__new__(cls)
+    body = self.server.json.dumps(payload).encode()
+    handler.client_address = ("192.168.64.2", 0)
+    handler.path = "/secret"
+    handler.headers = {"Content-Length": str(len(body))}
+    handler.rfile = io.BytesIO(body)
+    handler.show_approval_prompt = mock.Mock(return_value=click)
+    handler._respond = mock.Mock()
+    with mock.patch.object(self.server, "log_event"):
+      handler.do_POST()
+    return handler._respond.call_args[0]
+
+  def test_real_request_releases_the_secret(self):
+    reply, code = self.post({"session": "s1", "secret_name": "TOKEN"})
+    self.assertEqual((reply, code), ({"status": "approved", "token": "SECRET"}, 200))
+
+  def test_dry_run_never_reads_the_secret(self):
+    reply, code = self.post(
+        {"session": "s1", "secret_name": "TOKEN", "dry_run": True})
+    self.assertEqual((reply, code), ({"status": "approved", "dry_run": True}, 200))
+    self.assertEqual(self.reads, [])
+
+  def test_denial(self):
+    for dry in (False, True):
+      reply, code = self.post(
+          {"session": "s1", "secret_name": "TOKEN", "dry_run": dry}, click=False)
+      self.assertEqual((reply["status"], code), ("denied", 403))
+      self.assertNotIn("token", reply)
 
 
 if __name__ == "__main__":
