@@ -10,8 +10,10 @@
 # config.sh's default. See config.sh itself for the full list of variables
 # and what each one does.
 
-# Your tracked settings, if you keep them in people/NAME/ (see
-# people/README.md); put any overrides for this machine after it.
+# If you keep your settings in people/NAME/ (see people/README.md), you
+# can link config.local.sh to people/NAME/config.sh instead of copying
+# this file. Copy this file when one machine needs something different:
+# uncomment the next line, and set what differs after it.
 # . "$SCRIPT_DIR/people/NAME/config.sh"
 
 # GIT_USER_NAME="Your Name"

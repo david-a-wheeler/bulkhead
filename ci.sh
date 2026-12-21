@@ -63,6 +63,10 @@ step "shellcheck (plain scripts)"
 # shellcheck disable=SC2086
 shellcheck -x $PLAIN_SCRIPTS || failed "$step_name"
 
+# Tests use config.sh's defaults when there's no config.local.sh.
+BULKHEAD_DEFAULTS=1
+export BULKHEAD_DEFAULTS
+
 step "dash -n (plain scripts)"
 for f in $PLAIN_SCRIPTS; do
   dash -n "$f" || failed "$f"

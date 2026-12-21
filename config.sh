@@ -235,13 +235,19 @@ en_US-ljspeech-high FEMALE1 5d4f08ba6a2a48c44592eed3ce56bf85e9de3dd4e20df90541ae
 "
 
 
-# Local, uncommitted overrides: anything set here wins, since this loads
-# last. It can source a person's tracked settings (people/NAME/config.sh)
-# first. $SCRIPT_DIR is already set by whichever script sourced this one
-# (host-setup.sh, vm-setup.sh, host-secrets.sh all set it before sourcing
-# config.sh). Silently does nothing if config.local.sh doesn't exist; see
-# config.local.sh.example to create one.
+# Your settings: anything config.local.sh (gitignored) sets wins, since
+# this loads last. It's usually a link to your tracked settings,
+# people/NAME/config.sh. $SCRIPT_DIR is already set by whichever script
+# sourced this one. Without config.local.sh, we stop, rather than
+# quietly set up a machine with defaults that aren't yours (e.g.,
+# removing a part you use); BULKHEAD_DEFAULTS=1 uses the defaults
+# instead (ci.sh does).
 if [ -f "$SCRIPT_DIR/config.local.sh" ]; then
   # shellcheck disable=SC1091
   . "$SCRIPT_DIR/config.local.sh"
+elif [ -z "${BULKHEAD_DEFAULTS:-}" ]; then
+  echo "ERROR: there's no $SCRIPT_DIR/config.local.sh, so I don't know whose settings to use. In $SCRIPT_DIR, create it with one of:" >&2
+  echo "  ln -s people/NAME/config.sh config.local.sh  # your settings in people/NAME (see people/README.md)" >&2
+  echo "  cp config.local.sh.example config.local.sh   # config.sh's defaults, plus any changes you make" >&2
+  exit 1
 fi

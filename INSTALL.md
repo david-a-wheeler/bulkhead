@@ -15,6 +15,8 @@ does, see [FILES.md](FILES.md).
   `config.local.sh.example` to `config.local.sh` and edit that, rather
   than `config.sh`. To keep settings that are the same on every
   machine in this repository, see [people/README.md](people/README.md).
+  The setup scripts stop until there's a `config.local.sh`, so they
+  never quietly use settings that aren't yours.
   `config.sh`'s `PARTS` chooses which parts of bulkhead to set up
   (e.g., the local AI engine, or goose); see its comments.
 

@@ -1,7 +1,6 @@
 # shellcheck shell=sh disable=SC2034 # This file only sets variables, for the scripts that source it.
 # people/dwheeler/config.sh: David A. Wheeler's settings. To use them,
-# put this line in config.local.sh (on the Mac and on each VM):
-#   . "$SCRIPT_DIR/people/dwheeler/config.sh"
+# on the Mac and on each VM: ln -s people/dwheeler/config.sh config.local.sh
 
 GIT_USER_NAME="David A. Wheeler"
 # Make email weird to counter naive spammers

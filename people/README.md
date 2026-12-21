@@ -36,15 +36,18 @@ git so a `git pull` brings them to the Mac and every VM. For example,
    ```
 
 4. Commit both files, and push them to your fork.
-5. On the Mac and on each VM, after you pull, create `config.local.sh`
-   (git ignores it) in the repository's top directory with this line:
+5. On the Mac and on each VM, after you pull, link `config.local.sh`
+   (git ignores it) to your settings, in the repository's top directory:
 
    ```
-   . "$SCRIPT_DIR/people/NAME/config.sh"
+   ln -s people/NAME/config.sh config.local.sh
    ```
 
-   Anything you add after that line overrides your settings on that
-   machine alone. Then run `./host-setup.sh` (on the Mac) or
+   The setup scripts stop if there's no `config.local.sh`, so they
+   never quietly use settings that aren't yours. If one machine needs
+   something different, replace the link with a file that sources yours
+   (`. "$SCRIPT_DIR/people/NAME/config.sh"`) and then sets what differs.
+   Then run `./host-setup.sh` (on the Mac) or
    `./vm-setup.sh` (on a VM) as usual; see [INSTALL.md](../INSTALL.md).
 
 Don't put secrets here: this directory is in git, and its files are
@@ -52,4 +55,5 @@ copied to every VM. Secrets go in the Mac's Keychain (see
 `host-secrets.sh`).
 
 If you'd rather not keep your settings in git at all, skip
-`people/` and put them in `config.local.sh` on each machine instead.
+`people/`: copy `config.local.sh.example` to `config.local.sh` on each
+machine, and set them there.
