@@ -1,0 +1,4 @@
+sent state/tmp/.bulkhead-session.@W@
+# saved from ~/.bash_aliases so the @W@ job can fetch secrets
+export BULKHEAD_AUTH_SESSION=session_@T@
+export BULKHEAD_SECRETS_URL=http://secrets-@T@.internal:9876/secret

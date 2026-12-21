@@ -186,6 +186,9 @@ What each file in this repository does. For what bulkhead is, see
   - `engine.sh`: what the engine's harnesses share: reaching the engine
     through this VM's tunnel (`infer-models`), with its API key in the
     harness's environment, and goose's `llama_swap` setup.
+  - `decoys/`: decoy secrets that fit a bulkhead VM (a saved
+    `BULKHEAD_AUTH_SESSION` and a `gh` token), added to Compart's own
+    generic ones; see "Decoys" in `compart/compartments.md`.
   - `git-commit-msg` (in this directory, not `compart-site/`) becomes
     its `git-hooks/commit-msg`.
 - `infer-models.template.sh`: installed as `infer-models`, which asks

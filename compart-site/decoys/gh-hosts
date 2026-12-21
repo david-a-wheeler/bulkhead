@@ -1,0 +1,5 @@
+seen .@W@-gh-hosts.yml
+github.com:
+    oauth_token: gho_@T@
+    user: @W@
+    git_protocol: https

@@ -264,15 +264,17 @@ echo "== Installing compart (runs AI harnesses in compartments; see compart/READ
 install_managed_block "$SCRIPT_DIR/vm-profile-block.sh" "$HOME/.profile"
 # bulkhead's site files for compart (see compart/harnesses/README.md),
 # root-owned like compart: the harnesses for the Mac's engine, env.sh
-# (gh's public token; our secrets removed), and git-commit-msg, which
+# (gh's public token; our secrets removed), decoy secrets that fit a
+# bulkhead VM, and git-commit-msg, which
 # checks every commit message in every repository with
 # check-prose-style. That's a style check, not a security control, so
 # "git commit --no-verify" may skip it.
 site_new=/usr/local/etc/compart.new
 sudo rm -rf "$site_new"
-sudo install -d -m 755 "$site_new" "$site_new/harnesses" "$site_new/git-hooks"
+sudo install -d -m 755 "$site_new" "$site_new/harnesses" "$site_new/git-hooks" "$site_new/decoys"
 sudo install -m 644 "$SCRIPT_DIR/compart-site/env.sh" "$SCRIPT_DIR/compart-site/engine.sh" "$site_new/"
 sudo install -m 644 "$SCRIPT_DIR"/compart-site/harnesses/* "$site_new/harnesses/"
+sudo install -m 644 "$SCRIPT_DIR"/compart-site/decoys/* "$site_new/decoys/"
 sudo install -m 755 "$SCRIPT_DIR/git-commit-msg" "$site_new/git-hooks/commit-msg"
 sudo rm -rf /usr/local/etc/compart.old
 [ ! -e /usr/local/etc/compart ] || sudo mv /usr/local/etc/compart /usr/local/etc/compart.old
