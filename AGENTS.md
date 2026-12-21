@@ -152,9 +152,13 @@ in Compart, to `compart/ci.sh`'s `SCRIPTS`).
 - Prefer existing, trusted tools over new code; avoid needing root.
 - Prose (docs, comments, commit messages) is concise and plain: no em
   dashes, no hype, no AI-writing filler. `check-prose-style.sh` enforces
-  common cases. `agents-AGENTS.md` is the VMs' global instructions for
-  every harness and project; it's here only so `vm-setup.sh` can
-  install it (as `~/.agents/AGENTS.md`).
+  common cases. `agents-AGENTS.md` (the default) and
+  `people/dwheeler/AGENTS.md` (the human's) are the VMs' global
+  instructions for every harness and project; they're here only so
+  `vm-setup.sh` can install the one `AGENTS_MD` names (as
+  `~/.agents/AGENTS.md`).
+- `config.sh` has defaults for anyone; the human's own settings go in
+  `people/dwheeler/`, not there.
 - Write agent instructions in `AGENTS.md` files, not a harness's own
   file (e.g., `CLAUDE.md`). Where a harness doesn't read `AGENTS.md`,
   give it a pointer (e.g., `claude-CLAUDE.md` imports

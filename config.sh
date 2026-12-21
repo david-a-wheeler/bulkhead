@@ -1,25 +1,40 @@
 # shellcheck shell=sh disable=SC2034 # This file only sets variables, for the scripts that source it.
-# config.sh: person/machine-specific values shared by the setup scripts.
+# config.sh: the setup scripts' settings, with defaults for anyone.
 # Sourced only (no shebang needed): must stay POSIX sh, since it's sourced
 # by both host-setup.sh/host-secrets.sh (macOS) and vm-setup.sh (Ubuntu's
 # dash).
 #
 # Sourced (not executed) by host-setup.sh, vm-setup.sh, host-secrets.sh,
-# and others. To reuse the scripts for your own setup
-# without editing this tracked file (so a `git pull` of upstream changes
-# stays clean), copy config.local.sh.example to config.local.sh and set
-# overrides there instead; it's sourced last, after every default below,
-# and is gitignored.
+# and others. Don't edit this tracked file for your own setup (so a `git
+# pull` of upstream changes stays clean): copy config.local.sh.example to
+# config.local.sh and set overrides there instead; it's sourced last,
+# after every default below, and is gitignored. Settings you want on
+# every machine can go in a tracked people/NAME/config.sh, which your
+# config.local.sh sources (see people/README.md).
 
-# Git identity (used by common.sh's configure_git_niceties).
-GIT_USER_NAME="David A. Wheeler"
-GITHUB_ID="david-a-wheeler"
-# Make email weird to counter naive spammers
-GIT_USER_EMAIL="dwheeler"'@'"dwheeler.com"
+# Git identity (used by common.sh's configure_git_niceties); empty
+# leaves git's own setting alone.
+GIT_USER_NAME=""
+GIT_USER_EMAIL=""
 
-# Linux username inside every VM (lftux, mytux, ...). Scripts assume it's the
-# same on each VM so one config.sh works for all of them.
-VM_USER="dwheeler"
+# Linux username inside every VM. Scripts assume it's the same on each
+# VM so one config.sh works for all of them. By default, your user name
+# on the machine running the script.
+VM_USER="$(id -un)"
+
+# Personal choices, each "yes" or "no". "no" skips the step; it doesn't
+# undo one an earlier run did (except GOOSE_GUI, below).
+# PROSE_STYLE: check what agents write (Claude Code's hook, a pi
+# extension, and every repository's commit-msg hook) with
+# check-prose-style, which flags AI-writing tells (e.g., em dashes).
+# SPEECH: Piper (local text-to-speech) as speech-dispatcher's voice.
+PROSE_STYLE="no"
+SPEECH="no"
+
+# The global instructions every harness on a VM gets, as
+# ~/.agents/AGENTS.md. The default only describes the environment; put
+# your own (e.g., people/NAME/AGENTS.md) here to add your preferences.
+AGENTS_MD="$SCRIPT_DIR/agents-AGENTS.md"
 
 # Unprivileged macOS account that runs local inference engines, kept unable
 # to read the primary user's home directory. See architecture.md.
@@ -75,7 +90,7 @@ AGY_PIN=""
 # Whether vm-setup.sh installs goose's desktop app (for compart
 # goose-gui), from the same release as the CLI: "yes" or "no" (which
 # removes it). It's about 490 MB installed, since it bundles Electron.
-GOOSE_GUI="yes"
+GOOSE_GUI="no"
 # compart, which runs each agent in its workspace's compartment, is its
 # own project. bulkhead uses a clone of it in compart/ (which bulkhead's
 # git ignores); vm-setup.sh clones it from here if it's missing, but
@@ -162,10 +177,10 @@ KEYCHAIN_PREFIX="bulkhead-"
 GIT_SECRETS="github.com:GH_TOKEN"
 
 # VM to lock the Heroku API key to (rotate-heroku-key.sh reads this): set
-# to a VM hostname (e.g. "lftux") to restrict heroku-session on other VMs
+# to a VM hostname (e.g., "myvm") to restrict heroku-session on other VMs
 # to a denial, or leave empty for a key any VM can use. See
 # architecture.md's Secrets Server section for how VM-locking works.
-HEROKU_API_KEY_VM="lftux"
+HEROKU_API_KEY_VM=""
 
 # Path to UTM's utmctl CLI, not on PATH by default since it ships inside
 # the app bundle. host-setup.sh uses it to look up each running VM's name
@@ -216,7 +231,8 @@ en_US-ljspeech-high FEMALE1 5d4f08ba6a2a48c44592eed3ce56bf85e9de3dd4e20df90541ae
 
 
 # Local, uncommitted overrides: anything set here wins, since this loads
-# last. $SCRIPT_DIR is already set by whichever script sourced this one
+# last. It can source a person's tracked settings (people/NAME/config.sh)
+# first. $SCRIPT_DIR is already set by whichever script sourced this one
 # (host-setup.sh, vm-setup.sh, host-secrets.sh all set it before sourcing
 # config.sh). Silently does nothing if config.local.sh doesn't exist; see
 # config.local.sh.example to create one.

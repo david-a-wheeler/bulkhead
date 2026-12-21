@@ -13,7 +13,10 @@ does, see [FILES.md](FILES.md).
 - This repository, checked out on the Mac and in each VM. To change
   settings for your own machines (your name, VM names, ports), copy
   `config.local.sh.example` to `config.local.sh` and edit that, rather
-  than `config.sh`.
+  than `config.sh`. To keep settings that are the same on every
+  machine in this repository, see [people/README.md](people/README.md).
+  `config.sh`'s personal choices (e.g., `PROSE_STYLE` and `SPEECH`)
+  default to `no`.
 
 ## Keeping machines up to date
 

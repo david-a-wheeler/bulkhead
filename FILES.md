@@ -3,11 +3,14 @@
 What each file in this repository does. For what bulkhead is, see
 [README.md](README.md); to install it, see [INSTALL.md](INSTALL.md).
 
-- `config.sh`: person/machine-specific values (name, email, ports, ...).
-  Reusing this repo for your own setup? Rather than editing this tracked
-  file, copy `config.local.sh.example` to `config.local.sh` (gitignored)
-  and set overrides there. `config.sh` sources it last, so anything set
-  there wins, and your `git pull`s of this repo stay clean.
+- `config.sh`: the setup scripts' settings (name, email, ports, ...),
+  with defaults for anyone. Rather than editing this tracked file, copy
+  `config.local.sh.example` to `config.local.sh` (gitignored) and set
+  overrides there. `config.sh` sources it last, so anything set there
+  wins, and your `git pull`s of this repo stay clean.
+- `people/NAME/`: a person's tracked settings (`config.sh`, and their
+  own `AGENTS.md`), which their `config.local.sh` sources; see
+  `people/README.md`. `people/dwheeler/` is David A. Wheeler's.
 - `common.sh`: shared shell functions (`host-setup.sh`/`vm-setup.sh` source
   it): template rendering, idempotent block-insertion into dotfiles, git
   config niceties, and a "don't clobber a locally-edited file" install helper.
@@ -291,9 +294,11 @@ What each file in this repository does. For what bulkhead is, see
   runs commands from local files") for logins outside the desktop
   session (e.g., ssh).
 - `git-commit-msg`: a commit-msg hook that checks commit messages with
-  `check-prose-style`, in every repository (as Compart's site hook).
-- `agents-AGENTS.md`: the global instructions every harness shares,
-  installed to each VM's `~/.agents/AGENTS.md` (agents run in the VMs,
+  `check-prose-style`, in every repository (as Compart's site hook), if
+  `config.sh`'s `PROSE_STYLE` is `yes`.
+- `agents-AGENTS.md`: the default global instructions every harness
+  shares (`config.sh`'s `AGENTS_MD` names the file to use), which only
+  describe the environment. They're installed to each VM's `~/.agents/AGENTS.md` (agents run in the VMs,
   not on the host, so `host-setup.sh` doesn't install it). If you've
   edited the installed copy directly and it's newer than this file,
   `vm-setup.sh` warns instead of overwriting it; see the printed command
@@ -306,7 +311,8 @@ What each file in this repository does. For what bulkhead is, see
 - `check-prose-style.sh`: a Claude Code `PreToolUse` hook that blocks
   `Write`/`Edit`/`NotebookEdit` calls introducing common AI-writing tells
   (em dashes, banned filler phrases, canned stock phrases). Installed to
-  each VM's `~/.claude/hooks/check-prose-style.sh` the same
+  each VM's `~/.claude/hooks/check-prose-style.sh` (if `PROSE_STYLE` is
+  `yes`) the same
   `install_unless_locally_newer` way as `agents-AGENTS.md` above, and
   wired into `~/.claude/settings.json`'s `hooks.PreToolUse` by
   `vm-setup.sh` (merged in via `jq`, so any other hand-edited settings

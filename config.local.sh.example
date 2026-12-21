@@ -10,8 +10,13 @@
 # config.sh's default. See config.sh itself for the full list of variables
 # and what each one does.
 
+# Your tracked settings, if you keep them in people/NAME/ (see
+# people/README.md); put any overrides for this machine after it.
+# . "$SCRIPT_DIR/people/NAME/config.sh"
+
 # GIT_USER_NAME="Your Name"
 # GIT_USER_EMAIL="you@example.com"
-# GITHUB_ID="your-github-username"
 # VM_USER="yourusername"
-# UTMCTL="/Applications/UTM.app/Contents/MacOS/utmctl"
+# PROSE_STYLE="yes"
+# SPEECH="yes"
+# GOOSE_GUI="yes"

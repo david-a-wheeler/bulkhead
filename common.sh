@@ -361,12 +361,12 @@ git_config_set() {
 }
 
 # Sets the git config values that make git pleasant to use day-to-day.
-# GIT_USER_NAME/GIT_USER_EMAIL come from config.sh; the rest are fixed
+# GIT_USER_NAME/GIT_USER_EMAIL come from config.sh (if set); the rest are fixed
 # defaults worth having everywhere (fsck on transfer/fetch catches repo
 # corruption early, autosetupremote saves a step on first push of a branch).
 configure_git_niceties() {
-  git_config_set user.name "$GIT_USER_NAME"
-  git_config_set user.email "$GIT_USER_EMAIL"
+  [ -z "$GIT_USER_NAME" ] || git_config_set user.name "$GIT_USER_NAME"
+  [ -z "$GIT_USER_EMAIL" ] || git_config_set user.email "$GIT_USER_EMAIL"
   git_config_set init.defaultbranch main
   git_config_set push.autosetupremote true
   git_config_set transfer.fsckobjects true

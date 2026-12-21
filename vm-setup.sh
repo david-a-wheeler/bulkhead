@@ -273,12 +273,14 @@ if [ -n "$outdated_notices" ]; then
   printf '\nNOTE: newer nono agent profiles are available; update any of these when ready:\n%s\n' "$outdated_notices"
 fi
 
-echo "== Speech: Piper as speech-dispatcher's default voice =="
-# A local neural voice for spd-say and everything else that uses
-# speech-dispatcher, including agents under nono (compart/profiles/compart.json
-# grants its socket). Both run as you, without sudo; see each script.
-"$SCRIPT_DIR/vm-piper-install.sh"
-"$SCRIPT_DIR/vm-speech-setup.sh"
+if [ "$SPEECH" = yes ]; then
+  echo "== Speech: Piper as speech-dispatcher's default voice =="
+  # A local neural voice for spd-say and everything else that uses
+  # speech-dispatcher, including agents under nono (compart/profiles/compart.json
+  # grants its socket). Both run as you, without sudo; see each script.
+  "$SCRIPT_DIR/vm-piper-install.sh"
+  "$SCRIPT_DIR/vm-speech-setup.sh"
+fi
 
 echo "== Installing bulkhead's commands =="
 # secrets-client asks the Mac's secrets server for a secret (see
@@ -312,7 +314,7 @@ install_managed_block "$SCRIPT_DIR/vm-profile-block.sh" "$HOME/.profile"
 # bulkhead's site files for compart (see compart/harnesses/README.md),
 # root-owned like compart: the harnesses for the Mac's engine, env.sh
 # (gh's public token; our secrets removed), decoy secrets that fit a
-# bulkhead VM, and git-commit-msg, which
+# bulkhead VM, and (if PROSE_STYLE is yes) git-commit-msg, which
 # checks every commit message in every repository with
 # check-prose-style. That's a style check, not a security control, so
 # "git commit --no-verify" may skip it.
@@ -322,7 +324,8 @@ sudo install -d -m 755 "$site_new" "$site_new/harnesses" "$site_new/git-hooks" "
 sudo install -m 644 "$SCRIPT_DIR/compart-site/env.sh" "$SCRIPT_DIR/compart-site/engine.sh" "$site_new/"
 sudo install -m 644 "$SCRIPT_DIR"/compart-site/harnesses/* "$site_new/harnesses/"
 sudo install -m 644 "$SCRIPT_DIR"/compart-site/decoys/* "$site_new/decoys/"
-sudo install -m 755 "$SCRIPT_DIR/git-commit-msg" "$site_new/git-hooks/commit-msg"
+[ "$PROSE_STYLE" != yes ] ||
+  sudo install -m 755 "$SCRIPT_DIR/git-commit-msg" "$site_new/git-hooks/commit-msg"
 sudo rm -rf /usr/local/etc/compart.old
 [ ! -e /usr/local/etc/compart ] || sudo mv /usr/local/etc/compart /usr/local/etc/compart.old
 sudo mv "$site_new" /usr/local/etc/compart
@@ -334,13 +337,14 @@ echo "== Installing global agent instructions (~/.agents/AGENTS.md) =="
 # pointer to it: Claude Code's CLAUDE.md imports it, and pi's AGENTS.md
 # is a symlink to it (below). Every harness's sandbox can read ~/.agents.
 mkdir -p "$HOME/.agents"
-install_unless_locally_newer "$SCRIPT_DIR/agents-AGENTS.md" "$HOME/.agents/AGENTS.md"
+install_unless_locally_newer "$AGENTS_MD" "$HOME/.agents/AGENTS.md"
 
 if [ "$want_claude" = true ]; then
   echo "== Pointing Claude Code at the global agent instructions (CLAUDE.md) =="
   mkdir -p "$HOME/.claude"
   install_unless_locally_newer "$SCRIPT_DIR/claude-CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-
+fi
+if [ "$want_claude" = true ] && [ "$PROSE_STYLE" = yes ]; then
   echo "== Installing check-prose-style.sh (AI-writing-tell PreToolUse hook) =="
   mkdir -p "$HOME/.claude/hooks"
   install_unless_locally_newer "$SCRIPT_DIR/check-prose-style.sh" \
@@ -470,11 +474,13 @@ sudo install -m 644 "$SCRIPT_DIR/infer-models.jq" "$SCRIPT_DIR/pi-models.jq" "$S
 # tokens per turn. pi treats "xhigh" as "high", so this budget is
 # pi's most. And our extensions (above). Other settings stay.
 mkdir -p "$HOME/.pi/agent"
-# shellcheck disable=SC2016 # jq's own variables.
+pi_extensions=pi-next-steps.js
+[ "$PROSE_STYLE" != yes ] || pi_extensions="pi-prose-style.js $pi_extensions"
+# shellcheck disable=SC2016,SC2086 # jq's own variables; split the list.
 jq_update "$HOME/.pi/agent/settings.json" '.defaultThinkingLevel //= "high" | .thinkingBudgets.high //= 32768
     | reduce ($ARGS.positional[] | "/usr/local/libexec/bulkhead/" + .) as $ext
         (.; .extensions |= (. // [] | if any(. == $ext) then . else . + [$ext] end))' \
-  --args pi-prose-style.js pi-next-steps.js
+  --args $pi_extensions
 # my-gen-image makes and edits images with the engine's image models,
 # from any client with a shell. agents/ holds what clients look for in
 # ~/.agents, e.g., its skill (agents/skills/my-gen-image), where Agent
