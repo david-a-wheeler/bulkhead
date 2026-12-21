@@ -1,20 +1,55 @@
 # people/
 
-Each person's own bulkhead settings, tracked so they're the same on
-every machine, in `people/NAME/`:
+Each person's own bulkhead settings, in `people/NAME/`, checked into
+git so a `git pull` brings them to the Mac and every VM. For example,
+`people/dwheeler/` is David A. Wheeler's.
 
 - `config.sh`: settings that override `config.sh`'s defaults (e.g.,
   your git identity, and `yes` for the personal choices you want).
-- `AGENTS.md`: your global instructions for every harness, if you want
-  your own; point `AGENTS_MD` at it. Start from `agents-AGENTS.md`,
-  which describes the environment, and add your preferences.
+- `AGENTS.md` (optional): your global instructions for every harness.
 
-To use yours, put this line in `config.local.sh` (gitignored) on the
-Mac and on each VM:
+## Setting up your own
 
-```
-. "$SCRIPT_DIR/people/NAME/config.sh"
-```
+1. Fork bulkhead (or clone it and work on a branch of your own), so you
+   can commit your directory and still pull upstream's changes.
+2. Make your directory, starting from the defaults:
 
-Anything after that line in `config.local.sh` overrides it for that
-machine alone.
+   ```
+   mkdir people/NAME
+   cp agents-AGENTS.md people/NAME/AGENTS.md
+   ```
+
+   Then add your preferences to `people/NAME/AGENTS.md` (e.g., how you
+   want agents to write, or how you like to work); skip this step if
+   the default is enough.
+3. Create `people/NAME/config.sh` with what you want to change from
+   `config.sh`'s defaults; see `config.sh` for what each one does. For
+   example:
+
+   ```
+   # shellcheck shell=sh disable=SC2034 # This file only sets variables.
+   GIT_USER_NAME="Your Name"
+   GIT_USER_EMAIL="you@example.com"
+   VM_USER="yourname"
+   AGENTS_MD="$SCRIPT_DIR/people/NAME/AGENTS.md"
+   PROSE_STYLE="yes"
+   ```
+
+4. Commit both files, and push them to your fork.
+5. On the Mac and on each VM, after you pull, create `config.local.sh`
+   (git ignores it) in the repository's top directory with this line:
+
+   ```
+   . "$SCRIPT_DIR/people/NAME/config.sh"
+   ```
+
+   Anything you add after that line overrides your settings on that
+   machine alone. Then run `./host-setup.sh` (on the Mac) or
+   `./vm-setup.sh` (on a VM) as usual; see [INSTALL.md](../INSTALL.md).
+
+Don't put secrets here: this directory is in git, and its files are
+copied to every VM. Secrets go in the Mac's Keychain (see
+`host-secrets.sh`).
+
+If you'd rather not keep your settings in git at all, skip
+`people/` and put them in `config.local.sh` on each machine instead.
