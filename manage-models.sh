@@ -221,7 +221,7 @@ set_default() {
 # Usage: prepare_models_dir
 # Creates MODELS_DIR (readable by everyone, so by MACOS_INFER_USER, but
 # writable only by you), keeps it out of Time Machine on macOS, and
-# starts SOURCES.tsv, or adds the commit column to an older one.
+# starts SOURCES.tsv.
 SOURCES_HEADER="$(printf 'file\tsource_url\tlicense\tadded\tcommit')"
 prepare_models_dir() {
   mkdir -p "$MODELS_DIR"
@@ -229,12 +229,8 @@ prepare_models_dir() {
   if command -v tmutil >/dev/null 2>&1; then
     tmutil addexclusion "$MODELS_DIR"
   fi
-  if [ ! -f "$MODELS_DIR/SOURCES.tsv" ]; then
+  [ -f "$MODELS_DIR/SOURCES.tsv" ] ||
     printf '%s\n' "$SOURCES_HEADER" > "$MODELS_DIR/SOURCES.tsv"
-  elif [ "$(head -n 1 "$MODELS_DIR/SOURCES.tsv")" = "$(printf 'file\tsource_url\tlicense\tadded')" ]; then
-    { printf '%s\n' "$SOURCES_HEADER"; tail -n +2 "$MODELS_DIR/SOURCES.tsv"; } > "$MODELS_DIR/SOURCES.tsv.new"
-    mv "$MODELS_DIR/SOURCES.tsv.new" "$MODELS_DIR/SOURCES.tsv"
-  fi
 }
 
 # Usage: model_file <url> [<subdir>]
