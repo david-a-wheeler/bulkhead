@@ -57,11 +57,29 @@ else
 fi
 
 # Plain scripts: no @@VAR@@ templating, safe to check as-is.
-PLAIN_SCRIPTS="config.sh people/dwheeler/config.sh common.sh vm-parts/secrets.sh vm-parts/compart.sh vm-parts/engine.sh vm-parts/goose.sh vm-parts/more-agents.sh host-parts/secrets.sh host-parts/engine.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
+PLAIN_SCRIPTS="ci.sh config.sh people/dwheeler/config.sh common.sh vm-parts/secrets.sh vm-parts/compart.sh vm-parts/engine.sh vm-parts/goose.sh vm-parts/more-agents.sh host-parts/secrets.sh host-parts/engine.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
 
 step "shellcheck (plain scripts)"
 # shellcheck disable=SC2086
 shellcheck -x $PLAIN_SCRIPTS || failed "$step_name"
+
+step "every tracked shell script is checked somewhere"
+# PLAIN_SCRIPTS gets shellcheck and dash -n; the rest are checked in a
+# named step (templates after rendering, test scripts in their own, dotfile
+# blocks above). A new script must join one of those, or this fails, so
+# nothing slips past both checklists unnoticed. A file counts as checked
+# when ci.sh names it (which the step that checks it does).
+unaccounted=""
+for f in $(git ls-files); do
+  case "$f" in
+    *.sh) ;;
+    *) head -1 "$f" 2> /dev/null | grep -Eq '^#!.*(sh|bash|dash)$' || continue ;;
+  esac
+  case " $PLAIN_SCRIPTS " in *" $f "*) continue ;; esac
+  grep -qF "$f" ci.sh || unaccounted="$unaccounted $f"
+done
+[ -z "$unaccounted" ] ||
+  failed "these shell scripts are in neither PLAIN_SCRIPTS nor a step: $unaccounted"
 
 # Tests use config.sh's defaults when there's no config.local.sh.
 BULKHEAD_DEFAULTS=1
@@ -84,6 +102,9 @@ step "rendering and checking templates"
 dash -n vm-bash-aliases-block.sh || failed "vm-bash-aliases-block.sh (dash -n)"
 bash -n vm-bash-aliases-block.sh || failed "vm-bash-aliases-block.sh (bash -n)"
 shellcheck -x -s bash vm-bash-aliases-block.sh || failed "$step_name"
+# vm-profile-block.sh is the same kind of file, into ~/.profile.
+dash -n vm-profile-block.sh || failed "vm-profile-block.sh (dash -n)"
+shellcheck -x -s sh vm-profile-block.sh || failed "$step_name"
 
 render_template secrets-client.template.py "$tmp/secrets-client" "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT"
 render_template secrets-server.template.py "$tmp/secrets-server.py" \
@@ -98,8 +119,10 @@ out="$(env COMPART_KEY=projects-x python3 "$tmp/secrets-client" --get GH_TOKEN 2
 case "$out" in *"inside compartment projects-x"*) ;; *) failed "secrets-client's compartment refusal: $out" ;; esac
 env -u COMPART_KEY NONO_CAP_FILE=x python3 "$tmp/secrets-client" --get GH_TOKEN 2>&1 |
   grep -q 'inside a nono sandbox' || failed "secrets-client's nono refusal"
+# shellcheck disable=SC2016 # The single quotes keep the body for bash, which expands it.
 [ -z "$(env COMPART_KEY=projects-x BULKHEAD_AUTH_SESSION=session_1 bash -c '. ./vm-bash-aliases-block.sh; printf %s "${BULKHEAD_AUTH_SESSION-}"')" ] ||
   failed "vm-bash-aliases-block.sh kept a session inside a compartment"
+# shellcheck disable=SC2016 # As above.
 [ -n "$(env -u COMPART_KEY -u NONO_CAP_FILE -u BULKHEAD_AUTH_SESSION bash -c '. ./vm-bash-aliases-block.sh; printf %s "${BULKHEAD_AUTH_SESSION-}"')" ] ||
   failed "vm-bash-aliases-block.sh made no session outside a compartment"
 
@@ -159,7 +182,6 @@ esac
 trap 'report_on_exit; report_clean "${tmp:?}" "${wst:?}"' EXIT
 fh="$wst/home"
 mkdir -p "$fh/projects/p1" "$fh/.claude" "$wst/site"
-fhp="$(cd "$fh" && pwd -P)"
 # compart asks before it makes a dossier, and these tests have no
 # terminal, so make p1's now.
 (cd "$fh/projects/p1" && env -u XDG_CONFIG_HOME HOME="$fh" "$SCRIPT_DIR/compart/bin/compart-workspace" prepare --yes > /dev/null 2>&1)
@@ -188,7 +210,7 @@ env COMPART_KEY=projects-p1 ./claude-unsandboxed 2>&1 |
   grep -q 'refused: you.re inside' || failed "claude-unsandboxed ran inside a compartment"
 for p in $(jq -r '.filesystem // {} | to_entries[] | select(.key != "deny" and .key != "bypass_protection") | .value[]' compart/profiles/*.json nono-*-profile.json); do
   # Literal "$HOME", as the profiles write it.
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016,SC2194
   case '$HOME/.local/state/bulkhead/claude-unsandboxed/' in
     "${p%/}"/*) failed "a nono profile grants $p, which holds claude-unsandboxed's login" ;;
   esac
@@ -356,6 +378,7 @@ step "commit-msg git hook"
   ln -s "$SCRIPT_DIR/check-prose-style.sh" "$tmp/bin/check-prose-style"
   ln -s "$SCRIPT_DIR/compart/lib/git-hook-passthrough" "$tmp/hooks/commit-msg"
   cp git-commit-msg "$tmp/site/git-hooks/commit-msg"
+  # shellcheck disable=SC2030 # The subshell scopes the change.
   PATH="$tmp/bin:$PATH"
   GIT_CONFIG_GLOBAL="$tmp/gitconfig"
   GIT_CONFIG_NOSYSTEM=1
@@ -395,6 +418,7 @@ step "pi-prose-style.js"
   set -e
   mkdir -p "$tmp/bin"
   ln -sf "$SCRIPT_DIR/check-prose-style.sh" "$tmp/bin/check-prose-style"
+  # shellcheck disable=SC2031 # The subshell scopes the change.
   PATH="$tmp/bin:$PATH" node tests/test_pi_prose_style.mjs
 ) || failed "$step_name"
 

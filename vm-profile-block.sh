@@ -4,6 +4,7 @@
 # file through systemd's environment.d. See make-git-safety-env for why.
 if [ -r "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/50-compart-git-safety.conf" ]; then
   set -a
+  # shellcheck disable=SC1091 # The path is built from XDG_CONFIG_HOME at run time.
   . "${XDG_CONFIG_HOME:-$HOME/.config}/environment.d/50-compart-git-safety.conf"
   set +a
 fi
