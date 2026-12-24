@@ -300,7 +300,7 @@ fetch_model() {
   fm_commit="$(tr -d '\r' < "$MODELS_DIR/$fm_file.headers" |
     sed -n 's/^[Xx]-[Rr]epo-[Cc]ommit: *\([0-9a-f]\{40\}\)$/\1/p' | tail -n 1)"
   rm -f "${MODELS_DIR:?}/${fm_file:?}.headers"
-  if [ "$(shasum -a 256 "$MODELS_DIR/$fm_file.partial" | cut -d ' ' -f 1)" != "$2" ]; then
+  if [ "$(sha256_file "$MODELS_DIR/$fm_file.partial")" != "$2" ]; then
     rm -f "${MODELS_DIR:?}/${fm_file:?}.partial"
     die "$fm_file doesn't match its SHA-256; removed it."
   fi
@@ -341,7 +341,7 @@ have_file() {
   [ -f "$MODELS_DIR/$1" ] || return 1
   hf_recorded="$(recorded_sha256 "$1")"
   if [ -z "$hf_recorded" ]; then
-    hf_recorded="$(shasum -a 256 "$MODELS_DIR/$1" | cut -d ' ' -f 1)"
+    hf_recorded="$(sha256_file "$MODELS_DIR/$1")"
     record_sha256 "$1" "$hf_recorded"
   fi
   [ "$hf_recorded" = "$2" ]

@@ -156,6 +156,16 @@ cooling_cutoff() {
     date -u -d "$INFER_COOLING_DAYS days ago" +%Y-%m-%dT%H:%M:%SZ
 }
 
+# sha256_file FILE: print FILE's SHA-256. sha256sum where it exists
+# (Linux), shasum otherwise (macOS, whose shasum ships with perl).
+sha256_file() {
+  if command -v sha256sum > /dev/null 2>&1; then
+    sha256sum "$1" | cut -d ' ' -f 1
+  else
+    shasum -a 256 "$1" | cut -d ' ' -f 1
+  fi
+}
+
 # The release helpers below (github_api through fetch_asset) choose and
 # download a GitHub project's release the way config.sh's
 # INFER_COOLING_DAYS, *_MIN, and *_PIN settings describe. Before using
@@ -292,7 +302,7 @@ fetch_asset() {
     return 1
   fi
   curl -fsSL -o "$release_tmp/$3" "https://github.com/$1/releases/download/$2/$3" || return 1
-  if [ "$(shasum -a 256 "$release_tmp/$3" | cut -d ' ' -f 1)" != "$sha256" ]; then
+  if [ "$(sha256_file "$release_tmp/$3")" != "$sha256" ]; then
     rm -f "${release_tmp:?}/${3:?}"
     echo "ERROR: $3 from $1 $2 doesn't match its SHA-256." >&2
     return 1

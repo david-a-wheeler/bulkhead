@@ -61,15 +61,17 @@ F="$F" LOG="$work/curl.log" exec "$TESTS/stand-in-curl.sh" "\$@"
 EOF
 chmod +x "$work/bin/curl"
 : > "$work/curl.log"
-# A shasum that logs each file it hashes to hash.log, so the test can
-# check that a file already recorded isn't hashed again.
-cat > "$work/bin/shasum" <<EOF
+# A sha256sum that logs each file it hashes to hash.log, so the test
+# can check that a file already recorded isn't hashed again. (This is
+# the one sha256_file picks here; on the Mac it's shasum, which this
+# test's stand-in curl never needs.)
+cat > "$work/bin/sha256sum" <<EOF
 #!/bin/sh
 for a in "\$@"; do f="\$a"; done
 echo "\$f" >> "$work/hash.log"
-exec "$(command -v shasum)" "\$@"
+exec "$(command -v sha256sum)" "\$@"
 EOF
-chmod +x "$work/bin/shasum"
+chmod +x "$work/bin/sha256sum"
 : > "$work/hash.log"
 
 HF=https://huggingface.co
