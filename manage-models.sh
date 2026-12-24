@@ -467,17 +467,15 @@ confirm() {
   echo "$1"
   $yes && return 0
   [ -t 0 ] || die "rerun with --yes to do it anyway."
-  printf 'Do it anyway? [y/N] '
-  read -r answer || answer=""
-  case "$answer" in [Yy]*) ;; *) die "left models.local.yaml as it was." ;; esac
+  answered_yes "Do it anyway?" || die "left models.local.yaml as it was."
 }
 
 # offer_install: after a change, offer to run install-models.sh.
 offer_install() {
   if [ -t 0 ] && command -v launchctl >/dev/null 2>&1; then
-    printf 'Run ./install-models.sh now, so the engine serves this? [y/N] '
-    read -r answer || answer=""
-    case "$answer" in [Yy]*) exec "$SCRIPT_DIR/install-models.sh" ;; esac
+    if answered_yes "Run ./install-models.sh now, so the engine serves this?"; then
+      exec "$SCRIPT_DIR/install-models.sh"
+    fi
   fi
   echo "To have the engine serve this, run ./install-models.sh."
 }
