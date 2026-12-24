@@ -325,13 +325,15 @@ step "tests/sleep-test.sh runs"
   fi
 ) || failed "$step_name"
 
-step "jq revoke-filter logic (rotate-heroku-key.sh's auto-revoke query)"
+step "rotate-heroku-revoke.jq (rotate-heroku-key.sh's auto-revoke query)"
 # This is the trickiest logic in the repo, and it had a real bug once
 # (matching by description instead of created_at silently revoked
 # nothing on any routine same-VM rotation, since the old and new
 # authorizations share an identical description). This fixture
 # reproduces exactly that: two entries with the same description, one
 # older, plus an unrelated third entry that must never be touched.
+# It tests the file rotate-heroku-key.sh prints into its recipe, so
+# the recipe can't drift from what's tested.
 cat > "$tmp/fake_authorizations.json" <<'EOF'
 [
   {"id": "OLD-1111-1111-1111-111111111111", "description": "bulkhead: lftux", "created_at": "2026-01-15T10:00:00-00:00"},
@@ -339,10 +341,7 @@ cat > "$tmp/fake_authorizations.json" <<'EOF'
   {"id": "OTHER-333-333-333-333333333333", "description": "Heroku Dashboard", "created_at": "2026-08-28T14:31:00-00:00"}
 ]
 EOF
-result="$(jq -r '
-  [.[] | select(.description | startswith("bulkhead"))] |
-  sort_by(.created_at) | reverse | .[1:] | .[] | .id
-' "$tmp/fake_authorizations.json")"
+result="$(jq -r -f "$SCRIPT_DIR/rotate-heroku-revoke.jq" "$tmp/fake_authorizations.json")"
 [ "$result" = "OLD-1111-1111-1111-111111111111" ] ||
   failed "expected only the old entry's ID, got: $result"
 

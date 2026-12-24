@@ -89,16 +89,9 @@ if [ -n "$HEROKU_API_KEY_VM" ]; then
 else
   echo "On any VM, run:"
 fi
-cat <<'EOF'
-
-~~~
-heroku-session
-heroku authorizations -j | jq -r \
-  '[.[] | select(.description | startswith("bulkhead"))] |
-   sort_by(.created_at) | reverse | .[1:] | .[] | .id' |
-while IFS= read -r id; do
-  heroku authorizations:revoke "$id"
-done
-exit
-~~~
-EOF
+# The filter comes from its own file, which ci.sh tests, so this recipe
+# can't drift from what's tested.
+echo
+printf '~~~\nheroku-session\nheroku authorizations -j | jq -r %s\n' "'"
+sed 's/^/  /' "$SCRIPT_DIR/rotate-heroku-revoke.jq"
+printf "%s |\nwhile IFS= read -r id; do\n  heroku authorizations:revoke \"\$id\"\ndone\nexit\n~~~\n" "'"
