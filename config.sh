@@ -45,6 +45,10 @@ PARTS="secrets compart engine goose more-agents"
 # your own (e.g., people/NAME/AGENTS.md) here to add your preferences.
 AGENTS_MD="$SCRIPT_DIR/agents-AGENTS.md"
 
+# The Python manage-models.py runs under. host-setup.sh builds this venv
+# once, because stock macOS python3 has no PyYAML; it's gitignored.
+MODELS_PY="$SCRIPT_DIR/.venv/bin/python3"
+
 # Unprivileged macOS account that runs local inference engines, kept unable
 # to read the primary user's home directory. See architecture.md.
 # host-setup.sh creates it as a hidden role account with a group of the

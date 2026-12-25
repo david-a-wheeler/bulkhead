@@ -148,6 +148,16 @@ fi
 echo "== Configuring git niceties =="
 configure_git_niceties
 
+echo "== Building the Python venv (manage-models.py needs PyYAML) =="
+# Idempotent: skip when the venv already imports yaml. Stock macOS
+# python3 has no PyYAML, so the first run needs a network for pip.
+if ! "$MODELS_PY" -c 'import yaml' >/dev/null 2>&1; then
+  if ! python3 -m venv "$SCRIPT_DIR/.venv" ||
+    ! "$MODELS_PY" -m pip install --quiet --disable-pip-version-check 'pyyaml>=6'; then
+    die "couldn't build the Python venv at $SCRIPT_DIR/.venv (needs python3 and a network for pip)."
+  fi
+fi
+
 for part in secrets engine; do
   if has_part "$part"; then
     # shellcheck source=/dev/null # ci.sh checks each part on its own.

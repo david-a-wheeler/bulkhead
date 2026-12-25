@@ -12,5 +12,6 @@ config.local.sh.old
 confirmations/
 .tmp/
 .cache/
+.venv/
 # compart is its own project, cloned here (see COMPART_URL in config.sh).
 /compart/
