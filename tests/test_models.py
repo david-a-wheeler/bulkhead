@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""tests/test_models.py: the checks manage_models.py owns: that check
+accepts good entries and refuses each kind of bad one, that the queries
+and the llama-swap config render correctly, and that a load-and-dump
+round trip keeps the list (including notes). Run by ci.sh.
+
+These port the cases tests/test_host_models.sh ran against the old awk
+checker, restated for the list's real fields (files/generated/notes)
+instead of its "# file:" comments.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import yaml
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import manage_models as mm  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+Z64 = "0" * 64
+
+
+def file_entry(path="m.gguf", sha=Z64, license="apache-2.0",
+               url="https://example.com/m.gguf"):
+    return {"path": path, "sha256": sha, "license": license, "url": url}
+
+
+def generalist(cmd="${llama-server} --model ${models-dir}/m.gguf --ctx-size 4096", **kw):
+    m = {"cmd": cmd, "proxy": "${proxy}",
+         "capabilities": {"context": 4096, "out": ["text"]},
+         "metadata": {"max_tokens": 4096},
+         "files": [file_entry()]}
+    m.update(kw)
+    return m
+
+
+def specialist(cmd="${sd-server} --diffusion-model ${models-dir}/m.gguf", **kw):
+    m = {"cmd": cmd, "proxy": "${specialist-proxy}", "ttl": 300,
+         "capabilities": {"in": ["text"], "out": ["image"]},
+         "files": [file_entry()]}
+    m.update(kw)
+    return m
+
+
+def data(*models):
+    return {"models": {name: m for name, m in models}}
+
+
+class CheckAcceptsGood(unittest.TestCase):
+    def test_good_entries(self):
+        d = data(("m", generalist()),
+                 ("m-img", specialist()),
+                 ("m-vision", generalist(cmd="${llama-server} --model ${models-dir}/v.gguf --ctx-size 4096",
+                                         capabilities={"in": ["text", "image"], "out": ["text"]},
+                                         files=[file_entry(path="v.gguf",
+                                                           url="https://example.com/v.gguf")])))
+        self.assertEqual(mm.check(d), [])
+
+    def test_default_may_be_absent(self):
+        self.assertIsNone(mm.default_name(data(("m", generalist()))))
+
+    def test_shared_file_listed_the_same_way(self):
+        e = file_entry()
+        d = data(("m", generalist(files=[e])),
+                 ("n", generalist(cmd="${llama-server} --model ${models-dir}/m.gguf --ctx-size 4096",
+                                  files=[e])))
+        self.assertEqual(mm.check(d), [])
+        self.assertEqual(len(mm.model_files(d)), 1)
+
+    def test_split_gguf_listing_every_part(self):
+        parts = [file_entry(path="d/p-0000%d-of-00003.gguf" % i,
+                            url="https://example.com/p-0000%d-of-00003.gguf" % i)
+                 for i in (1, 2, 3)]
+        d = data(("p", generalist(cmd="${llama-server} --model ${models-dir}/d/p-00001-of-00003.gguf",
+                                  files=parts)))
+        self.assertEqual(mm.check(d), [])
+
+    def test_generated_chat_template(self):
+        d = data(("g", generalist(
+            cmd="${llama-server} --model ${models-dir}/g.gguf --chat-template "
+                "${models-dir}/g.chat-template.jinja --ctx-size 4096",
+            files=[file_entry(path="g.gguf", url="https://example.com/g.gguf")],
+            generated=["g.chat-template.jinja"])))
+        self.assertEqual(mm.check(d), [])
+        self.assertEqual(mm.generated_files(d), ["g.chat-template.jinja"])
+
+
+class CheckRefusesBad(unittest.TestCase):
+    def assertRefused(self, d, label):
+        self.assertNotEqual(mm.check(d), [], "check accepted %s" % label)
+
+    def test_top_level(self):
+        d = data(("m", generalist()))
+        d["apiKeys"] = ["sk-x"]
+        self.assertRefused(d, "a top-level apiKeys")
+
+    def test_bad_cmd(self):
+        for cmd, label in [
+            ("/bin/sh -c evil", "a cmd with no macro"),
+            ("${llama-server} --model ${models-dir}/n.gguf --host 0.0.0.0", "--host"),
+            ("${other} --model ${models-dir}/n.gguf", "an unknown macro"),
+        ]:
+            self.assertRefused(data(("n", generalist(
+                cmd=cmd, files=[file_entry(path="n.gguf", url="https://example.com/n.gguf")]))),
+                label)
+
+    def test_proxy(self):
+        self.assertRefused(data(("n", generalist(proxy="http://127.0.0.1:1234"))),
+                           "a wrong proxy")
+        d = data(("n", generalist()))
+        del d["models"]["n"]["proxy"]
+        self.assertRefused(d, "a missing proxy")
+        self.assertRefused(data(("n", generalist(proxy="${specialist-proxy}"))),
+                           "a generalist with the specialist proxy")
+        self.assertRefused(data(("n", specialist(proxy="${proxy}"))),
+                           "a specialist with the generalist proxy")
+
+    def test_specialist_rules(self):
+        base = dict(cmd="${sd-server} --diffusion-model ${models-dir}/m.gguf",
+                    proxy="${specialist-proxy}", files=[file_entry()])
+        self.assertRefused(data(("n", dict(base, ttl=300))),
+                           "a specialist with no capabilities.out")
+        for ttl in (None, 0, 7200):
+            m = dict(base, capabilities={"out": ["image"]})
+            if ttl is not None:
+                m["ttl"] = ttl
+            self.assertRefused(data(("n", m)), "a specialist with ttl %r" % ttl)
+
+    def test_generalist_rules(self):
+        self.assertRefused(data(("n", generalist(capabilities={"out": ["image"]}))),
+                           "a generalist whose out is [image]")
+        self.assertRefused(data(("n", generalist(ttl=600))), "a generalist with a ttl")
+
+    def test_default_rules(self):
+        self.assertRefused(data(("n", specialist(metadata={"default": True}))),
+                           "a specialist as the default")
+        self.assertRefused(data(
+            ("m", generalist(metadata={"max_tokens": 1, "default": True})),
+            ("n", generalist(cmd="${llama-server} --model ${models-dir}/n.gguf --ctx-size 4096",
+                             files=[file_entry(path="n.gguf",
+                                               url="https://example.com/n.gguf")],
+                             metadata={"max_tokens": 1, "default": True}))),
+            "two defaults")
+
+    def test_macros_forbidden(self):
+        self.assertRefused(data(("n", generalist(macros={"llama-server": "/bin/sh"}))),
+                           "a model with its own macros")
+
+    def test_model_name(self):
+        self.assertRefused(data(("bad name", generalist())), "a name with a space")
+
+
+class CheckRefusesBadFiles(unittest.TestCase):
+    def refused(self, entry, cmd_path="m.gguf"):
+        d = data(("m", generalist(
+            cmd="${llama-server} --model ${models-dir}/%s --ctx-size 4096" % cmd_path,
+            files=[entry])))
+        self.assertNotEqual(mm.check(d), [], "check accepted files entry %r" % entry)
+
+    def test_bad_entries(self):
+        self.refused({"path": "m.gguf", "sha256": Z64, "license": "apache-2.0"})  # no url
+        self.refused(file_entry(url="http://example.com/m.gguf"))
+        self.refused(file_entry(url="https://example.com/other.gguf"))
+        self.refused(file_entry(sha="0" * 65))
+        self.refused(file_entry(sha="A" * 64))
+        self.refused(file_entry(license='apache"2'))
+        self.refused(file_entry(url="https://example.com/m.gguf?x=$y"))
+        self.refused(file_entry(path="m.bin", url="https://example.com/m.bin"))
+        self.refused(file_entry(path="../m.gguf"))
+        self.refused(file_entry(path="a/b/m.gguf"))
+
+    def test_file_cmd_mismatch(self):
+        # A file listed but not used, and a file used but not listed.
+        self.assertNotEqual(mm.check(data(("m", generalist(
+            files=[file_entry(path="x.gguf", url="https://example.com/x.gguf")])))), [])
+        self.assertNotEqual(mm.check(data(("m", generalist(files=[])))), [])
+
+    def test_split_gguf_missing_or_wrong_part(self):
+        parts = [file_entry(path="d/p-0000%d-of-00003.gguf" % i,
+                            url="https://example.com/p-0000%d-of-00003.gguf" % i)
+                 for i in (1, 2, 3)]
+        self.assertNotEqual(mm.check(data(("p", generalist(
+            cmd="${llama-server} --model ${models-dir}/d/p-00001-of-00003.gguf",
+            files=[parts[0], parts[2]])))), [])
+        self.assertNotEqual(mm.check(data(("p", generalist(
+            cmd="${llama-server} --model ${models-dir}/d/p-00002-of-00003.gguf",
+            files=parts)))), [])
+
+    def test_shared_file_listed_differently(self):
+        self.assertNotEqual(mm.check(data(
+            ("m", generalist(files=[file_entry(sha="a" * 64)])),
+            ("n", generalist(cmd="${llama-server} --model ${models-dir}/m.gguf --ctx-size 4096",
+                             files=[file_entry(sha="b" * 64)])))), [])
+
+
+class Queries(unittest.TestCase):
+    def test_roles_and_default(self):
+        d = data(("m", generalist()),
+                 ("img", specialist()),
+                 ("def", generalist(cmd="${llama-server} --model ${models-dir}/d.gguf --ctx-size 4096",
+                                    files=[file_entry(path="d.gguf",
+                                                      url="https://example.com/d.gguf")],
+                                    metadata={"max_tokens": 1, "default": True})))
+        self.assertEqual(mm.roles(d), [("m", "generalist"), ("img", "specialist"),
+                                       ("def", "generalist")])
+        self.assertEqual(mm.default_name(d), "def")
+
+
+class Render(unittest.TestCase):
+    def render(self, d):
+        return mm.render_config(d, "sk-test", "/llama-server", "/sd-server", 8999, 8998,
+                                "/models")
+
+    def test_matches_what_pi_and_compart_need(self):
+        # The config check_llama_swap_config.py asserts: llama-swap isn't in
+        # ci.sh, so this stands in for it.
+        d = data(
+            ("g", generalist(cmd="${llama-server} --model ${models-dir}/g.gguf --ctx-size 4096",
+                             files=[file_entry(path="g.gguf",
+                                               url="https://example.com/g.gguf")],
+                             metadata={"max_tokens": 2048, "default": True})),
+            ("img", specialist(cmd="${sd-server} --diffusion-model ${models-dir}/i.gguf",
+                               files=[file_entry(path="i.gguf",
+                                                 url="https://example.com/i.gguf")])))
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
+            f.write(self.render(d))
+            path = f.name
+        try:
+            subprocess.run([sys.executable, "-I",
+                            os.path.join(REPO, "tests", "check_llama_swap_config.py"), path],
+                           check=True)
+        finally:
+            os.unlink(path)
+
+    def test_groups_and_macros(self):
+        cfg = yaml.safe_load(self.render(data(("g", generalist()), ("img", specialist()))))
+        groups = cfg["routing"]["router"]["settings"]["groups"]
+        self.assertEqual(set(groups), {"generalists", "specialists"})
+        self.assertEqual(sorted(groups["generalists"]["members"]), ["g"])
+        self.assertEqual(sorted(groups["specialists"]["members"]), ["img"])
+        self.assertIn("--port 8999 ", cfg["macros"]["llama-server"])
+        self.assertTrue(cfg["macros"]["sd-server"].endswith("--listen-port 8998"))
+        self.assertEqual(cfg["macros"]["models-dir"], "/models")
+
+
+class RoundTrip(unittest.TestCase):
+    def test_notes_survive_a_load_and_dump(self):
+        note = "--reasoning-budget caps thinking at 32768 tokens.\nSecond line.\n"
+        d = {"notes": "Comments are removed on edit; put prose in notes.",
+             "models": {"m": dict(generalist(), notes=note)}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "models.local.yaml")
+            mm.save(d, path)
+            with open(path) as f:
+                # A readable block, not an escaped blob.
+                self.assertIn("notes: |", f.read())
+            self.assertEqual(mm.load(path), d)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -109,7 +109,7 @@ shellcheck -x -s sh vm-profile-block.sh || failed "$step_name"
 render_template secrets-client.template.py "$tmp/secrets-client" "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT"
 render_template secrets-server.template.py "$tmp/secrets-server.py" \
   "SECRETS_SERVER_PORT=$SECRETS_SERVER_PORT" "KEYCHAIN_PREFIX=$KEYCHAIN_PREFIX" "UTMCTL=$UTMCTL"
-for f in "$tmp/secrets-client" "$tmp/secrets-server.py" extract-chat-template.py tests/check_llama_swap_config.py tests/make_tar_fixtures.py; do
+for f in "$tmp/secrets-client" "$tmp/secrets-server.py" extract-chat-template.py manage_models.py tests/check_llama_swap_config.py tests/make_tar_fixtures.py tests/test_models.py; do
   python3 -m py_compile "$f" || failed "$f (py_compile)"
 done
 # Inside a compartment (or nono), secrets-client refuses at once, saying
