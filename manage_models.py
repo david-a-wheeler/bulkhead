@@ -32,6 +32,12 @@ INITIAL_MODELS = os.path.join(REPO, "initial-models.yaml")
 
 LLAMA = "${llama-server}"
 SD = "${sd-server}"
+# save() puts this at the top of every list it writes. A comment, so it
+# doesn't need to be a field (and so the dump needs no field order); the
+# cost of being a comment is that hand-written comments don't survive an
+# edit, which is what it warns about.
+HEADER = ("# models.local.yaml: the models this host's engine serves. manage-models.sh\n"
+          "# rewrites this file, which removes comments; put prose in a model's notes.\n")
 # A GGUF split into parts: NAME-00001-of-00004.gguf, and so on. llama-server
 # is given the first part and loads the rest from beside it.
 SPLIT = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$")
@@ -81,8 +87,10 @@ def load(path):
 
 
 def save(data, path):
-    """Write data to path as YAML, keeping notes as readable blocks."""
+    """Write data to path as YAML: the HEADER comment, then the list, with
+    notes kept as readable blocks."""
     with open(path, "w") as f:
+        f.write(HEADER)
         yaml.dump(data, f, Dumper=Dumper, sort_keys=False,
                   default_flow_style=False, width=1000)
 
@@ -98,10 +106,9 @@ def check(data):
     def bad(msg):
         problems.append(msg)
 
-    extra = set(data) - {"models", "notes"}
+    extra = set(data) - {"models"}
     if extra:
-        bad("only models: and notes: may be at the top level (found: %s)"
-            % ", ".join(sorted(extra)))
+        bad("only models: may be at the top level (found: %s)" % ", ".join(sorted(extra)))
     models = data.get("models")
     if not isinstance(models, dict) or not models:
         bad("must have a non-empty models: section")

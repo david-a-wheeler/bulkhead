@@ -96,6 +96,9 @@ class CheckRefusesBad(unittest.TestCase):
         d = data(("m", generalist()))
         d["apiKeys"] = ["sk-x"]
         self.assertRefused(d, "a top-level apiKeys")
+        d = data(("m", generalist()))
+        d["notes"] = "x"
+        self.assertRefused(d, "a top-level notes (the warning is a comment, not a field)")
 
     def test_bad_cmd(self):
         for cmd, label in [
@@ -249,14 +252,17 @@ class Render(unittest.TestCase):
 class RoundTrip(unittest.TestCase):
     def test_notes_survive_a_load_and_dump(self):
         note = "--reasoning-budget caps thinking at 32768 tokens.\nSecond line.\n"
-        d = {"notes": "Comments are removed on edit; put prose in notes.",
-             "models": {"m": dict(generalist(), notes=note)}}
+        d = {"models": {"m": dict(generalist(), notes=note)}}
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "models.local.yaml")
             mm.save(d, path)
             with open(path) as f:
-                # A readable block, not an escaped blob.
-                self.assertIn("notes: |", f.read())
+                text = f.read()
+            # The warning comment goes back on top, and the note is a
+            # readable block, not an escaped blob.
+            self.assertTrue(text.startswith("#"))
+            self.assertIn("removes comments", text)
+            self.assertIn("notes: |", text)
             self.assertEqual(mm.load(path), d)
 
 
