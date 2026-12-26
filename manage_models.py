@@ -20,11 +20,21 @@ MODELS_DIR. The list and initial-models.yaml sit beside this file.
 """
 
 import argparse
+import datetime
+import hashlib
+import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 
 import yaml
+
+HF = "https://huggingface.co"
+# Formats that can't run code when loaded. Pickle-based ones can, so a
+# file with one of those extensions is refused before downloading.
+PICKLE_EXT = (".bin", ".pt", ".pth", ".ckpt", ".pkl", ".pickle")
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 MODELS_FILE = os.path.join(REPO, "models.local.yaml")
@@ -54,6 +64,29 @@ MODEL_FILE_EXT = (".gguf", ".safetensors")
 def die(msg):
     print("ERROR: %s" % msg, file=sys.stderr)
     sys.exit(1)
+
+
+def warn(msg):
+    print("WARNING: %s" % msg, file=sys.stderr)
+
+
+def sha256_file(path):
+    """A file's SHA-256, in hex."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def curl(args):
+    """Run curl with args, returning its stdout. Dies on failure. curl, not
+    urllib, so the system CA bundle and HTTPS_PROXY apply as everywhere
+    else in this repo."""
+    p = subprocess.run(["curl", "-fsSL"] + list(args), capture_output=True, text=True)
+    if p.returncode != 0:
+        die("curl failed (%s): %s" % (p.returncode, p.stderr.strip()))
+    return p.stdout
 
 
 # --- literal-block notes ---------------------------------------------------
@@ -362,7 +395,262 @@ def render_config(data, api_key, llama_server, sd_server,
                      default_flow_style=False, width=1000)
 
 
+# --- Hugging Face ----------------------------------------------------------
+def hf_parse(url):
+    """If url is a Hugging Face file link (a blob or resolve link), return
+    (repo, rev, path, download_url); else None."""
+    if not url.startswith(HF + "/"):
+        return None
+    rest = url[len(HF) + 1:].split("?", 1)[0]
+    parts = rest.split("/")
+    if len(parts) < 4:
+        die("%s isn't a link to a file in a Hugging Face model." % url)
+    repo, kind, rev = parts[0] + "/" + parts[1], parts[2], parts[3]
+    path = "/".join(parts[4:])
+    if kind not in ("blob", "resolve"):
+        die("%s isn't a link to a file in a Hugging Face model." % url)
+    for part in (repo, rev, path):
+        if (not part or not re.fullmatch(r"[A-Za-z0-9._/-]+", part)
+                or any(c in (".", "..") for c in part.split("/"))):
+            die("%s has characters I don't accept in a Hugging Face link." % url)
+    return repo, rev, path, "%s/%s/resolve/%s/%s" % (HF, repo, rev, path)
+
+
+def hf_file_info(repo, rev, path):
+    """(sha256, size, last-changed date) for one file, or (None, ...) if HF
+    has no such file or publishes no SHA-256 for it."""
+    out = curl(["--data-urlencode", "paths=" + path, "-d", "expand=true",
+                "%s/api/models/%s/paths-info/%s" % (HF, repo, rev)])
+    try:
+        info = json.loads(out)[0]
+    except (ValueError, IndexError):
+        info = {}
+    date = ((info.get("lastCommit") or {}).get("date") or "")[:19]
+    return (info.get("lfs") or {}).get("oid"), info.get("size"), date
+
+
+def hf_repo_info(repo):
+    """(gated, license, context_length, vision-projector path or None)."""
+    out = curl(["-g", "%s/api/models/%s?expand[]=gguf&expand[]=cardData"
+                "&expand[]=gated&expand[]=siblings" % (HF, repo)])
+    info = json.loads(out)
+    license = (info.get("cardData") or {}).get("license") or ""
+    ctx = (info.get("gguf") or {}).get("context_length")
+    projectors = [s.get("rfilename", "") for s in info.get("siblings") or []
+                  if re.search(r"(^|/)mmproj[^/]*\.gguf$", s.get("rfilename", ""), re.I)]
+
+    def rank(p):
+        pl = p.lower()
+        if re.search(r"[-_.]f16\.gguf$", pl): return 0
+        if re.search(r"bf16\.gguf$", pl): return 1
+        if re.search(r"f32\.gguf$", pl): return 2
+        return 3
+
+    return info.get("gated"), license, ctx, (min(projectors, key=rank) if projectors else None)
+
+
+# --- downloading and the records in MODELS_DIR -----------------------------
+def model_file(url, subdir=""):
+    """The path a URL's file goes to in MODELS_DIR: its file name, maybe in
+    a subdirectory."""
+    name = url.split("?", 1)[0].rsplit("/", 1)[-1]
+    return subdir + "/" + name if subdir else name
+
+
+def split_parts(url):
+    """If url names the first part of a split GGUF, every part's URL in
+    order; else just url."""
+    base = url.split("?", 1)[0]
+    name = base.rsplit("/", 1)[-1]
+    m = re.fullmatch(r"(.*)-00001-of-(\d{5})\.gguf", name)
+    if not m:
+        if re.search(r"-\d{5}-of-\d{5}\.gguf$", name):
+            die("%s is part of a split GGUF; give its first part's URL (-00001-of-...)." % url)
+        return [url]
+    stem, total, prefix = m.group(1), m.group(2), base[:len(base) - len(name)]
+    return ["%s%s-%05d-of-%s.gguf" % (prefix, stem, k, total)
+            for k in range(1, int(total) + 1)]
+
+
+def prepare_models_dir(models_dir):
+    os.makedirs(models_dir, exist_ok=True)
+    os.chmod(models_dir, 0o755)
+    if shutil.which("tmutil"):  # keep multi-GB files out of Time Machine
+        subprocess.run(["tmutil", "addexclusion", models_dir],
+                       capture_output=True)  # best effort
+
+
+def sums_path(models_dir):
+    return os.path.join(models_dir, "SHA256SUMS")
+
+
+def recorded_sha256(relpath, models_dir):
+    p = sums_path(models_dir)
+    if not os.path.isfile(p):
+        return None
+    with open(p) as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) == 2 and parts[1] == relpath:
+                return parts[0]
+    return None
+
+
+def rewrite_sums(rows, models_dir):
+    tmp = sums_path(models_dir) + ".new"
+    with open(tmp, "w") as f:
+        for path in sorted(rows):
+            f.write("%s  %s\n" % (rows[path], path))
+    os.replace(tmp, sums_path(models_dir))
+
+
+def record_sha256(relpath, sha, models_dir):
+    """Record relpath's SHA-256 in MODELS_DIR's SHA256SUMS, or (sha None)
+    forget it. SHA256SUMS records every checked file, used or not, so each
+    is hashed once."""
+    rows = {}
+    p = sums_path(models_dir)
+    if os.path.isfile(p):
+        with open(p) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) == 2:
+                    rows[parts[1]] = parts[0]
+    rows.pop(relpath, None)
+    if sha:
+        rows[relpath] = sha
+    rewrite_sums(rows, models_dir)
+
+
+def have_file(relpath, sha, models_dir):
+    dest = os.path.join(models_dir, relpath)
+    if not os.path.isfile(dest):
+        return False
+    rec = recorded_sha256(relpath, models_dir)
+    if rec is None:
+        rec = sha256_file(dest)
+        record_sha256(relpath, rec, models_dir)
+    return rec == sha
+
+
+def reusable_file(relpath, sha, data, models_dir):
+    """Where MODELS_DIR already has this file by its SHA-256: a path the
+    list names with it, or a file of the same name here. So adding a model
+    doesn't download a file again just because its path differs."""
+    for path, fsha, _lic, _url in model_files(data):
+        if fsha == sha:
+            return path
+    if not os.path.isdir(models_dir):
+        return None
+    leaf = relpath.rsplit("/", 1)[-1]
+    candidates = [leaf] + [d + "/" + leaf for d in sorted(os.listdir(models_dir))
+                           if os.path.isdir(os.path.join(models_dir, d))]
+    for cand in candidates:
+        if have_file(cand, sha, models_dir):
+            return cand
+    return None
+
+
+def fetch_model(url, sha, license, relpath, models_dir):
+    """Download one model file to MODELS_DIR/relpath, replacing any older
+    copy only once the new one passes every check. It goes to .partial
+    first (a rerun resumes it), is checked against its SHA-256 and its
+    first bytes (GGUF, or safetensors' header-then-"{"), and is read-only.
+    Pickle-based formats, which can run code when loaded, are refused."""
+    dest = os.path.join(models_dir, relpath)
+    if relpath.endswith(PICKLE_EXT):
+        die("%s is a pickle-based format, which can run code when loaded; "
+            "refusing to download it." % relpath)
+    sub = os.path.dirname(dest)
+    if sub:
+        os.makedirs(sub, exist_ok=True)
+        os.chmod(sub, 0o755)
+    print("Downloading %s" % relpath)
+    partial = dest + ".partial"
+    headers = dest + ".headers"
+    subprocess.run(["curl", "-fL", "-C", "-", "-D", headers, "-o", partial, url], check=True)
+    if os.path.exists(headers):
+        os.unlink(headers)
+    if sha256_file(partial) != sha:
+        os.unlink(partial)
+        die("%s doesn't match its SHA-256; removed it." % relpath)
+    with open(partial, "rb") as f:
+        head = f.read(9)
+    if not (head[:4] == b"GGUF" or (len(head) >= 9 and head[8:9] == b"{")):
+        os.unlink(partial)
+        die("%s is neither GGUF nor safetensors; removed it." % relpath)
+    os.chmod(partial, 0o444)
+    os.replace(partial, dest)
+    record_sha256(relpath, sha, models_dir)
+
+
+def sync_list(data, models_dir):
+    """Make MODELS_DIR match the list, and forget records of files that are
+    gone."""
+    prepare_models_dir(models_dir)
+    for path, sha, license, url in model_files(data):
+        if not have_file(path, sha, models_dir):
+            fetch_model(url, sha, license, path, models_dir)
+    p = sums_path(models_dir)
+    if os.path.isfile(p):
+        rows = {}
+        with open(p) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) == 2 and os.path.isfile(os.path.join(models_dir, parts[1])):
+                    rows[parts[1]] = parts[0]
+        rewrite_sums(rows, models_dir)
+
+
+# --- cooling period --------------------------------------------------------
+def cooling_cutoff():
+    days = os.environ.get("INFER_COOLING_DAYS", "")
+    if not days.isdigit():
+        die("config.sh's INFER_COOLING_DAYS isn't a number of days.")
+    moment = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=int(days))
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def too_new(date, cutoff):
+    """True if date (an HF last-changed date) is after the cutoff, or
+    unknown."""
+    if not date:
+        return True
+    d, c = re.sub(r"\D", "", date), re.sub(r"\D", "", cutoff)
+    return bool(d) and bool(c) and int(d) > int(c)
+
+
+# --- prompts ---------------------------------------------------------------
+def confirm(message, yes):
+    print(message)
+    if yes:
+        return
+    if not sys.stdin.isatty():
+        die("rerun with --yes to do it anyway.")
+    if input("Do it anyway? [y/N] ").strip().lower() not in ("y", "yes"):
+        die("left models.local.yaml as it was.")
+
+
+def offer_install(script_dir):
+    install = os.path.join(script_dir, "install-models.sh")
+    if sys.stdin.isatty() and shutil.which("launchctl"):
+        if input("Run ./install-models.sh now, so the engine serves this? [y/N] ").strip().lower() in ("y", "yes"):
+            os.execv(install, [install])
+    print("To have the engine serve this, run ./install-models.sh.")
+
+
 # --- CLI -------------------------------------------------------------------
+def validate_models_dir():
+    """MODELS_DIR must be a plain absolute path below /, since commands
+    delete files under it: no trailing "/", "//", ".", or ".."."""
+    d = os.environ.get("MODELS_DIR", "")
+    if (not d.startswith("/") or d.endswith("/") or "//" in d
+            or any(part in (".", "..") for part in d.split("/"))):
+        die('MODELS_DIR (%s) must be a plain absolute path below /, e.g., '
+            '/Users/Shared/models.' % d)
+    return d
+
+
 def models_dir():
     d = os.environ.get("MODELS_DIR")
     if not d:
@@ -370,8 +658,32 @@ def models_dir():
     return d
 
 
+def ensure_list():
+    """The list, started from initial-models.yaml if there isn't one yet."""
+    if not os.path.isfile(MODELS_FILE):
+        initial = load(INITIAL_MODELS)
+        problems = check(initial)
+        if problems:
+            for p in problems:
+                print(p, file=sys.stderr)
+            die("initial-models.yaml breaks the rules; fix it first.")
+        save(initial, MODELS_FILE)
+        print("Started models.local.yaml from initial-models.yaml.")
+    return load(MODELS_FILE)
+
+
+def set_default_in(data, name):
+    """Make name the only model with metadata.default: true, without
+    giving the others an empty metadata section they didn't have."""
+    for n, m in data["models"].items():
+        if n == name:
+            m.setdefault("metadata", {})["default"] = True
+        elif isinstance(m.get("metadata"), dict):
+            m["metadata"].pop("default", None)
+
+
 def cmd_check(args):
-    data = load(args.file)
+    data = ensure_list()
     problems = check(data)
     for p in problems:
         print(p, file=sys.stderr)
@@ -382,7 +694,7 @@ def cmd_check(args):
 
 
 def cmd_list(args):
-    data = load(args.file)
+    data = ensure_list()
     d = default_name(data)
     for name, role in roles(data):
         print("%s %s%s" % (name, role, " (default)" if name == d else ""))
@@ -390,36 +702,429 @@ def cmd_list(args):
 
 
 def cmd_default(args):
-    data = load(args.file)
-    d = default_name(data)
-    if not d:
-        die("no model is the default; set one with ./manage-models.sh default NAME.")
-    print(d)
+    data = ensure_list()
+    if not args.name:
+        d = default_name(data)
+        if not d:
+            die("no model is the default; set one with ./manage-models.sh default NAME.")
+        print(d)
+        return 0
+    if dict(roles(data)).get(args.name) != "generalist":
+        die("models.local.yaml has no generalist named %s." % args.name)
+    set_default_in(data, args.name)
+    problems = check(data)
+    if problems:
+        for p in problems:
+            print(p, file=sys.stderr)
+        die("making %s the default broke the list's rules." % args.name)
+    save(data, MODELS_FILE)
+    print("%s is now the default. Once the engine serves this, compart pi uses it the "
+          "next time it starts." % args.name)
+    offer_install(REPO)
     return 0
 
 
 def cmd_files(args):
-    data = load(args.file)
+    data = ensure_list()
     for path, sha, lic, url in model_files(data):
         print("%s %s %s %s" % (path, sha, lic, url))
     return 0
 
 
+def cmd_init(args):
+    if os.path.isfile(MODELS_FILE):
+        print("models.local.yaml already exists.")
+    else:
+        ensure_list()
+    return 0
+
+
+def cmd_sync(args):
+    data = ensure_list()
+    problems = check(data)
+    if problems:
+        for p in problems:
+            print(p, file=sys.stderr)
+        die("models.local.yaml breaks the rules (above).")
+    md = models_dir()
+    sync_list(data, md)
+    print("%s has every file models.local.yaml names." % md)
+    unused = unused_files(data, md)
+    if unused:
+        print("%d files there aren't used by any model; ./manage-models.sh prune lists "
+              "them." % len(unused))
+    return 0
+
+
+def cmd_remove(args):
+    data = ensure_list()
+    name = args.name
+    if name not in data["models"]:
+        die("models.local.yaml has no model named %s." % name)
+    if default_name(data) == name:
+        confirm("%s is the default model. Without a default, compart pi won't pick a "
+                "model until you set one (./manage-models.sh default NAME)." % name,
+                args.yes)
+    if len(data["models"]) == 1:
+        confirm("%s is the last model. With none, install-models.sh refuses to install "
+                "anything until you add one." % name, args.yes)
+    del data["models"][name]
+    save(data, MODELS_FILE)
+    print("Removed %s from models.local.yaml. Its files stay in MODELS_DIR; "
+          "./manage-models.sh prune lists the files no model uses." % name)
+    offer_install(REPO)
+    return 0
+
+
+def cmd_update(args):
+    data = ensure_list()
+    md = models_dir()
+    path = args.file
+    entries = [e for m in data["models"].values() for e in (m.get("files") or [])
+               if e.get("path") == path]
+    if not entries:
+        die("no model in models.local.yaml uses %s." % path)
+    parsed = hf_parse(entries[0].get("url", ""))
+    if not parsed:
+        die("%s isn't from Hugging Face, so I can't update it; change its files entry "
+            "by hand, then run ./manage-models.sh sync." % path)
+    repo, rev, fpath, _dl = parsed
+    sha, _size, date = hf_file_info(repo, rev, fpath)
+    if not sha:
+        die("%s no longer exists (or has no SHA-256)." % path)
+    if sha == entries[0].get("sha256"):
+        print("%s is up to date." % path)
+        return 0
+    if too_new(date, cooling_cutoff()) and not args.force:
+        die("%s changed %s, less than INFER_COOLING_DAYS (%s) days ago. Wait, or rerun "
+            "with --force." % (path, date, os.environ.get("INFER_COOLING_DAYS")))
+    for e in entries:
+        e["sha256"] = sha
+    sync_list(data, md)
+    save(data, MODELS_FILE)
+    print("Updated %s to the version from %s." % (path, date))
+    return 0
+
+
+def cmd_outdated(args):
+    data = ensure_list()
+    cutoff = cooling_cutoff()
+    checked = actionable = 0
+    for path, sha, _lic, url in model_files(data):
+        parsed = hf_parse(url)
+        if not parsed:
+            if not args.quiet:
+                print("%s: not from Hugging Face, so I can't check it." % path)
+            continue
+        repo, rev, fpath, _dl = parsed
+        new_sha, _size, date = hf_file_info(repo, rev, fpath)
+        checked += 1
+        if not new_sha:
+            actionable += 1
+            print("%s: GONE; %s no longer exists (or has no SHA-256)." % (path, url))
+        elif new_sha == sha:
+            if not args.quiet:
+                print("%s: up to date." % path)
+        elif too_new(date, cutoff):
+            if not args.quiet:
+                print("%s: changed %s, less than %s days ago; wait to update it."
+                      % (path, date, os.environ.get("INFER_COOLING_DAYS")))
+        else:
+            actionable += 1
+            print("%s: UPDATE AVAILABLE (changed %s); run ./manage-models.sh update %s"
+                  % (path, date, path))
+    if args.quiet:
+        print("Checked %d model files on Hugging Face; %d to act on." % (checked, actionable))
+    return 0
+
+
+def unused_files(data, models_dir):
+    """Files in MODELS_DIR no model uses (not our records, not hidden)."""
+    if not os.path.isdir(models_dir):
+        return []
+    used = set(p for p, _s, _l, _u in model_files(data)) | set(generated_files(data))
+    out = []
+    for dirpath, _dirs, files in os.walk(models_dir):
+        for fn in files:
+            if fn.startswith("."):
+                continue
+            rel = os.path.relpath(os.path.join(dirpath, fn), models_dir)
+            if rel in ("SHA256SUMS", "SOURCES.tsv", "README.txt"):
+                continue
+            if rel not in used:
+                out.append(rel)
+    return sorted(out)
+
+
+def human_size(n):
+    size = float(n)
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if size < 1024:
+            return "%d %s" % (size, unit) if unit == "B" else "%.1f %s" % (size, unit)
+        size /= 1024
+
+
+def explain_unused(relpath, models_dir):
+    size = human_size(os.path.getsize(os.path.join(models_dir, relpath)))
+    if relpath.endswith(".partial"):
+        print("  %s (%s): an unfinished download; rerun what started it to finish it."
+              % (relpath, size))
+    elif relpath.endswith(".jinja"):
+        print("  %s (%s): a chat template, e.g., from ./extract-chat-template.py" % (relpath, size))
+        print("    To serve it: add --chat-template ${models-dir}/%s to a generalist's "
+              "cmd, and a generated entry for it." % relpath)
+    elif relpath.endswith(".gguf"):
+        print("  %s (%s)" % (relpath, size))
+        print("    To serve it: ./manage-models.sh add NAME [--dir DIR] URL")
+    else:
+        print("  %s (%s)" % (relpath, size))
+        print("    To serve it: name its URL in a specialist's --sd-args: "
+              "./manage-models.sh add NAME [--dir DIR] --sd-args ARGS")
+
+
+def cmd_prune(args):
+    data = ensure_list()
+    md = models_dir()
+    if args.file and not args.delete:
+        die("prune names a file only with --delete; run ./manage-models.sh prune to "
+            "list what no model uses.")
+    unused = unused_files(data, md)
+    if args.file:
+        if args.file not in unused:
+            die("%s isn't a file in %s that no model uses; ./manage-models.sh prune "
+                "lists those." % (args.file, md))
+        unused = [args.file]
+    if not unused:
+        print("Every file in %s is used by a model in models.local.yaml." % md)
+        return 0
+    if not args.delete:
+        print("No model in models.local.yaml uses these files in %s:" % md)
+        for f in unused:
+            explain_unused(f, md)
+        print("After adding a model, run ./install-models.sh to serve it. A file that's "
+              "already here isn't downloaded again.")
+        print("To delete one: ./manage-models.sh prune --delete FILE")
+        print("To delete them all: ./manage-models.sh prune --delete")
+        return 0
+    for f in unused:
+        os.unlink(os.path.join(md, f))
+        record_sha256(f, None, md)
+        sub = os.path.dirname(f)
+        if sub:
+            try:
+                os.rmdir(os.path.join(md, sub))
+            except OSError:
+                pass
+        print("Deleted %s." % f)
+    return 0
+
+
+def cmd_add(args):
+    data = ensure_list()
+    md = models_dir()
+    serve = args.name
+    if serve in data["models"]:
+        die("there's already a model named %s." % serve)
+    if args.sd_args:
+        for opt, val in (("--ctx", args.ctx), ("--max", args.max), ("--sha256", args.sha256),
+                         ("--license", args.license), ("--mmproj", args.mmproj)):
+            if val is not None:
+                die("%s is for a generalist; with --sd-args, give none." % opt)
+        if args.no_mmproj or args.default:
+            die("--no-mmproj and --default are for a generalist; with --sd-args, give "
+                "none.")
+    elif args.ttl is not None:
+        die("--ttl is for a specialist; a generalist stays loaded.")
+
+    ctx_holder = {"ctx": None}
+
+    def resolve(given, subdir, require_hf):
+        size = 0
+        parsed = hf_parse(given)
+        if parsed:
+            repo, rev, fpath, url = parsed
+            gated, hf_license, hf_ctx, _mm = hf_repo_info(repo)
+            if gated is not False:
+                die("%s is gated (accept its terms on Hugging Face first), and this "
+                    "doesn't handle Hugging Face tokens." % repo)
+            sha, hf_size, _date = hf_file_info(repo, rev, fpath)
+            if not sha:
+                die("Hugging Face has no file %s in %s at %s, or publishes no SHA-256 "
+                    "for it." % (fpath, repo, rev))
+            if args.sha256 and args.sha256 != sha:
+                die("--sha256 doesn't match the SHA-256 Hugging Face publishes (%s)." % sha)
+            license = args.license or hf_license
+            size = hf_size or 0
+            if ctx_holder["ctx"] is None and hf_ctx is not None:
+                ctx_holder["ctx"] = hf_ctx
+        else:
+            if require_hf:
+                die("%s isn't a Hugging Face file link; with --sd-args, each file must "
+                    "come from Hugging Face." % given)
+            if not given.startswith("https://"):
+                die("the URL must use https.")
+            if not args.sha256:
+                die("for a URL outside Hugging Face, give --sha256 (from its publisher).")
+            url, sha, license = given, args.sha256, args.license
+        license = license or "NOASSERTION"
+        if not re.fullmatch(r"[A-Za-z0-9._~:/%+=-]+", url):
+            die("%s has characters I won't put in models.local.yaml." % url)
+        if not re.fullmatch(r"[0-9a-f]{64}", sha or ""):
+            die("the SHA-256 must be 64 lowercase hex digits.")
+        if not re.fullmatch(r"[A-Za-z0-9._+-]+", license):
+            die('"%s" isn\'t a license ID; give one with --license (e.g., apache-2.0).'
+                % license)
+        relpath = model_file(url, subdir)
+        if not relpath.endswith((".gguf", ".safetensors")):
+            die("%s isn't a .gguf or .safetensors file." % relpath)
+        reused = reusable_file(relpath, sha, data, md)
+        if reused:
+            if reused != relpath:
+                print("Reusing %s for %s, since it's the same file." % (reused, relpath))
+            relpath, size = reused, 0
+        listed = next((e for m in data["models"].values() for e in (m.get("files") or [])
+                       if e.get("path") == relpath), None)
+        if listed:
+            if listed.get("sha256") != sha:
+                die("another model already uses %s, in a different version; to get the "
+                    "newer one, run ./manage-models.sh update %s" % (relpath, relpath))
+            url, license = listed.get("url"), listed.get("license")
+        return {"given": given, "url": url, "sha256": sha, "license": license,
+                "path": relpath, "size": size}
+
+    subdir = args.dir
+    if args.sd_args:
+        if args.url:
+            die("with --sd-args, give no model URL.")
+        ttl = 600 if args.ttl is None else args.ttl
+        if not (isinstance(ttl, int) and 1 <= ttl <= 3600):
+            die("--ttl must be a whole number of seconds, 1 to 3600.")
+        subdir = subdir or serve
+        desc = args.desc or serve
+        words = args.sd_args.split()
+        urls = [w for w in words if w.startswith("https://")]
+        if not urls:
+            die("--sd-args names no model file; write each one as its Hugging Face URL.")
+        for w in words:
+            if not w.startswith("https://") and not re.fullmatch(r"[A-Za-z0-9._=:+-]+", w):
+                die("--sd-args may use only letters, digits, '.', '_', '=', ':', '+', and "
+                    "'-', except in URLs: %s" % w)
+        files = [resolve(u, subdir, True) for u in urls]
+        by_given = {f["given"]: f for f in files}
+        cmd = ("${sd-server} " + " ".join(
+            "${models-dir}/" + by_given[w]["path"] if w.startswith("https://") else w
+            for w in words))
+        model = {"name": desc, "cmd": cmd, "proxy": "${specialist-proxy}", "ttl": ttl,
+                 "checkEndpoint": "/v1/models",
+                 "capabilities": {"in": ["text"], "out": ["image"]},
+                 "files": [{k: f[k] for k in ("path", "sha256", "license", "url")}
+                           for f in files]}
+        kind = "specialist"
+    else:
+        if not args.url:
+            die("give the model file's URL.")
+        if args.mmproj and args.no_mmproj:
+            die("give --mmproj or --no-mmproj, not both.")
+        urls = split_parts(args.url)
+        split = len(urls) > 1
+        if split and args.sha256:
+            die("--sha256 is for one file, and %s is the first of several." % args.url)
+        mmproj = args.mmproj
+        if not mmproj and not args.sha256 and not args.no_mmproj:
+            parsed = hf_parse(args.url)
+            if parsed:
+                _g, _lic, _ctx, auto = hf_repo_info(parsed[0])
+                if auto:
+                    mmproj = "%s/%s/resolve/%s/%s" % (HF, parsed[0], parsed[1], auto)
+                    print("%s has a vision projector (%s), so %s will read images too; "
+                          "--no-mmproj skips it." % (parsed[0], auto, serve))
+        if mmproj and args.sha256:
+            die("--sha256 is for one file; with --mmproj, both files must come from "
+                "Hugging Face.")
+        subdir = subdir or (serve if (mmproj or split) else "")
+        if mmproj:
+            urls = urls + [mmproj]
+        files = [resolve(u, subdir, False) for u in urls]
+        main_f, mm_f = files[0], (files[-1] if mmproj else None)
+        if not main_f["path"].endswith(".gguf"):
+            die("llama-server only serves GGUF files.")
+        if mm_f and not mm_f["path"].endswith(".gguf"):
+            die("--mmproj must be a GGUF file.")
+        ctx = args.ctx if args.ctx is not None else ctx_holder["ctx"]
+        if ctx is None:
+            die("Hugging Face doesn't say %s's context length; give --ctx." % main_f["path"])
+        ctx = int(ctx)
+        maxtok = min(32768, ctx) if args.max is None else args.max
+        if maxtok > ctx:
+            die("--max (%d) is more than the context window (%d)." % (maxtok, ctx))
+        desc = args.desc or re.sub(r"-00001-of-\d+$", "",
+                                   os.path.basename(main_f["path"])[:-5])
+        caps = {"context": ctx}
+        if mm_f:
+            caps["in"], caps["out"] = ["text", "image"], ["text"]
+        cmd = ("${llama-server} --model ${models-dir}/%s%s --ctx-size %d"
+               % (main_f["path"],
+                  " --mmproj ${models-dir}/%s" % mm_f["path"] if mm_f else "", ctx))
+        model = {"name": desc, "cmd": cmd, "proxy": "${proxy}", "capabilities": caps,
+                 "metadata": {"max_tokens": maxtok},
+                 "files": [{k: f[k] for k in ("path", "sha256", "license", "url")}
+                           for f in files]}
+        kind = "generalist"
+
+    if subdir and not re.fullmatch(r"[A-Za-z0-9._-]+", subdir):
+        die("--dir must be one directory name (letters, digits, '.', '_', and '-').")
+    data["models"][serve] = model
+    if args.default:
+        set_default_in(data, serve)
+    problems = check(data)
+    if problems:
+        for p in problems:
+            print(p, file=sys.stderr)
+        die("the new entry for %s breaks the rules." % serve)
+
+    # Check there's room, then download every file before changing the list,
+    # so a failure leaves it as it was; a rerun skips files already here.
+    need = sum(f["size"] for f in files
+               if not (os.path.isfile(os.path.join(md, f["path"]))
+                       and recorded_sha256(f["path"], md) == f["sha256"]))
+    avail = shutil.disk_usage(md).free
+    if need >= avail:
+        die("the files need %d GiB, but only %d GiB is free." % (need // 2**30, avail // 2**30))
+    sync_list(data, md)
+    save(data, MODELS_FILE)
+    for f in files:
+        if f["license"] == "NOASSERTION":
+            warn("no license was published for %s, so I recorded NOASSERTION; check the "
+                 "license before you use it." % f["path"])
+        elif f["license"] == "other":
+            print('%s\'s license is "other"; read it on Hugging Face before you use it.'
+                  % f["path"])
+    if kind == "specialist":
+        print("Added %s to models.local.yaml as a specialist." % serve)
+    else:
+        print("Added %s to models.local.yaml; you may want to add its sampling defaults "
+              "there." % serve)
+        print("Once the engine serves it, pi lists it the next time compart pi starts.")
+    offer_install(REPO)
+    return 0
+
+
 def cmd_render(args):
-    data = load(args.file)
+    data = ensure_list()
     problems = check(data)
     if problems:
         for p in problems:
             print(p, file=sys.stderr)
         die("the list breaks the rules (above).")
     md = models_dir()
-    for p in synced(data, md):
+    problems = synced(data, md)
+    for p in problems:
         print(p, file=sys.stderr)
-    if synced(data, md):
+    if problems:
         die("MODELS_DIR doesn't have every file the list names (above).")
     if not default_name(data):
-        print("WARNING: no model is the default, so vm-setup.sh will stop; set one with "
-              "./manage-models.sh default NAME.", file=sys.stderr)
+        warn("no model is the default, so vm-setup.sh will stop; set one with "
+             "./manage-models.sh default NAME.")
     text = render_config(data, args.api_key, args.llama_server, args.sd_server,
                          args.generalist_port, args.specialist_port, md)
     if args.out:
@@ -432,13 +1137,52 @@ def cmd_render(args):
 
 def main():
     ap = argparse.ArgumentParser(description="manage the host's local AI model list")
-    ap.add_argument("--file", default=MODELS_FILE, help=argparse.SUPPRESS)
     sub = ap.add_subparsers(dest="command", required=True)
 
     sub.add_parser("check", help="check the list's rules").set_defaults(func=cmd_check)
     sub.add_parser("list", help="list each model and its role").set_defaults(func=cmd_list)
-    sub.add_parser("default", help="print the default model").set_defaults(func=cmd_default)
+    sub.add_parser("init", help=argparse.SUPPRESS).set_defaults(func=cmd_init)
+    sub.add_parser("sync", help="download the list's missing files").set_defaults(func=cmd_sync)
     sub.add_parser("files", help=argparse.SUPPRESS).set_defaults(func=cmd_files)
+
+    d = sub.add_parser("default", help="print the default model, or set it")
+    d.add_argument("name", nargs="?")
+    d.set_defaults(func=cmd_default)
+
+    a = sub.add_parser("add", help="add a generalist (URL) or specialist (--sd-args)")
+    a.add_argument("name")
+    a.add_argument("url", nargs="?")
+    a.add_argument("--dir")
+    a.add_argument("--ctx", type=int)
+    a.add_argument("--max", type=int)
+    a.add_argument("--desc")
+    a.add_argument("--sha256")
+    a.add_argument("--license")
+    a.add_argument("--default", action="store_true")
+    a.add_argument("--mmproj")
+    a.add_argument("--no-mmproj", action="store_true")
+    a.add_argument("--sd-args")
+    a.add_argument("--ttl", type=int)
+    a.set_defaults(func=cmd_add)
+
+    r = sub.add_parser("remove", help="remove a model")
+    r.add_argument("name")
+    r.add_argument("--yes", action="store_true")
+    r.set_defaults(func=cmd_remove)
+
+    u = sub.add_parser("update", help="update a file to its publisher's newest version")
+    u.add_argument("file")
+    u.add_argument("--force", action="store_true")
+    u.set_defaults(func=cmd_update)
+
+    o = sub.add_parser("outdated", help="list files whose publishers changed them")
+    o.add_argument("--quiet", action="store_true")
+    o.set_defaults(func=cmd_outdated)
+
+    p = sub.add_parser("prune", help="list or delete files no model uses")
+    p.add_argument("file", nargs="?")
+    p.add_argument("--delete", action="store_true")
+    p.set_defaults(func=cmd_prune)
 
     r = sub.add_parser("render", help="render llama-swap's config")
     r.add_argument("--api-key", required=True)
@@ -450,6 +1194,7 @@ def main():
     r.set_defaults(func=cmd_render)
 
     args = ap.parse_args()
+    validate_models_dir()
     sys.exit(args.func(args))
 
 
