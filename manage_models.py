@@ -139,22 +139,35 @@ def check(data):
     def bad(msg):
         problems.append(msg)
 
-    extra = set(data) - {"models"}
+    extra = set(data) - {"models", "archive"}
     if extra:
-        bad("only models: may be at the top level (found: %s)" % ", ".join(sorted(extra)))
+        bad("only models: and archive: may be at the top level (found: %s)"
+            % ", ".join(sorted(extra)))
     models = data.get("models")
     if not isinstance(models, dict) or not models:
         bad("must have a non-empty models: section")
         return problems
+    archive = data.get("archive")
+    if archive is not None and not isinstance(archive, dict):
+        bad("archive: must be a mapping of archived model entries")
 
-    seen_files = {}   # path -> (sha256, license, url), to catch a file
-    seen_defaults = []  # listed twice with different details
+    seen_files = {}     # path -> (sha256, license, url), to catch a file
+    seen_defaults = []  # the models marked default, to catch more than one
     for name, m in models.items():
         check_model(name, m, seen_files, seen_defaults, bad)
     if len(seen_defaults) > 1:
         bad("only one model can be the default (metadata.default: true), not %d"
             % len(seen_defaults))
     return problems
+
+
+def require_rules(data, msg):
+    """check(data); print each problem and die if there's any."""
+    problems = check(data)
+    for p in problems:
+        print(p, file=sys.stderr)
+    if problems:
+        die(msg)
 
 
 def check_model(name, m, seen_files, seen_defaults, bad):
@@ -340,14 +353,7 @@ def default_name(data):
 def synced(data, models_dir):
     """Problems if MODELS_DIR lacks a file the list names (by SHA256SUMS),
     or a generated file. Empty when everything is there."""
-    sums = {}
-    sums_path = os.path.join(models_dir, "SHA256SUMS")
-    if os.path.isfile(sums_path):
-        with open(sums_path) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) == 2:
-                    sums[parts[1]] = parts[0]
+    sums = read_sums(models_dir)
     problems = []
     for path, sha, _lic, _url in model_files(data):
         if not os.path.isfile(os.path.join(models_dir, path)) or sums.get(path) != sha:
@@ -433,7 +439,11 @@ def hf_repo_info(repo):
     """(gated, license, context_length, vision-projector path or None)."""
     out = curl(["-g", "%s/api/models/%s?expand[]=gguf&expand[]=cardData"
                 "&expand[]=gated&expand[]=siblings" % (HF, repo)])
-    info = json.loads(out)
+    try:
+        info = json.loads(out)
+    except ValueError:
+        die("couldn't read %s's details from Hugging Face (it didn't answer with "
+            "JSON)." % repo)
     license = (info.get("cardData") or {}).get("license") or ""
     ctx = (info.get("gguf") or {}).get("context_length")
     projectors = [s.get("rfilename", "") for s in info.get("siblings") or []
@@ -484,16 +494,21 @@ def sums_path(models_dir):
     return os.path.join(models_dir, "SHA256SUMS")
 
 
-def recorded_sha256(relpath, models_dir):
+def read_sums(models_dir):
+    """{path: sha256} from MODELS_DIR's SHA256SUMS; empty if there's none."""
+    rows = {}
     p = sums_path(models_dir)
-    if not os.path.isfile(p):
-        return None
-    with open(p) as f:
-        for line in f:
-            parts = line.split()
-            if len(parts) == 2 and parts[1] == relpath:
-                return parts[0]
-    return None
+    if os.path.isfile(p):
+        with open(p) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) == 2:
+                    rows[parts[1]] = parts[0]
+    return rows
+
+
+def recorded_sha256(relpath, models_dir):
+    return read_sums(models_dir).get(relpath)
 
 
 def rewrite_sums(rows, models_dir):
@@ -508,14 +523,7 @@ def record_sha256(relpath, sha, models_dir):
     """Record relpath's SHA-256 in MODELS_DIR's SHA256SUMS, or (sha None)
     forget it. SHA256SUMS records every checked file, used or not, so each
     is hashed once."""
-    rows = {}
-    p = sums_path(models_dir)
-    if os.path.isfile(p):
-        with open(p) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) == 2:
-                    rows[parts[1]] = parts[0]
+    rows = read_sums(models_dir)
     rows.pop(relpath, None)
     if sha:
         rows[relpath] = sha
@@ -568,7 +576,10 @@ def fetch_model(url, sha, license, relpath, models_dir):
     print("Downloading %s" % relpath)
     partial = dest + ".partial"
     headers = dest + ".headers"
-    subprocess.run(["curl", "-fL", "-C", "-", "-D", headers, "-o", partial, url], check=True)
+    dl = subprocess.run(["curl", "-fL", "-C", "-", "-D", headers, "-o", partial, url])
+    if dl.returncode != 0:
+        die("couldn't download %s (curl's exit status %d); rerunning resumes the "
+            ".partial." % (relpath, dl.returncode))
     if os.path.exists(headers):
         os.unlink(headers)
     if sha256_file(partial) != sha:
@@ -591,15 +602,9 @@ def sync_list(data, models_dir):
     for path, sha, license, url in model_files(data):
         if not have_file(path, sha, models_dir):
             fetch_model(url, sha, license, path, models_dir)
-    p = sums_path(models_dir)
-    if os.path.isfile(p):
-        rows = {}
-        with open(p) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) == 2 and os.path.isfile(os.path.join(models_dir, parts[1])):
-                    rows[parts[1]] = parts[0]
-        rewrite_sums(rows, models_dir)
+    rows = {path: sha for path, sha in read_sums(models_dir).items()
+            if os.path.isfile(os.path.join(models_dir, path))}
+    rewrite_sums(rows, models_dir)
 
 
 # --- cooling period --------------------------------------------------------
@@ -640,21 +645,16 @@ def offer_install(script_dir):
 
 
 # --- CLI -------------------------------------------------------------------
-def validate_models_dir():
-    """MODELS_DIR must be a plain absolute path below /, since commands
-    delete files under it: no trailing "/", "//", ".", or ".."."""
-    d = os.environ.get("MODELS_DIR", "")
+def models_dir():
+    """MODELS_DIR, which must be a plain absolute path below /, since
+    commands delete files under it: no trailing "/", "//", ".", or ".."."""
+    d = os.environ.get("MODELS_DIR")
+    if not d:
+        die("MODELS_DIR isn't set; run this through ./manage-models.sh, not directly.")
     if (not d.startswith("/") or d.endswith("/") or "//" in d
             or any(part in (".", "..") for part in d.split("/"))):
         die('MODELS_DIR (%s) must be a plain absolute path below /, e.g., '
             '/Users/Shared/models.' % d)
-    return d
-
-
-def models_dir():
-    d = os.environ.get("MODELS_DIR")
-    if not d:
-        die("MODELS_DIR isn't set; run this through ./manage-models.sh, not directly.")
     return d
 
 
@@ -712,11 +712,7 @@ def cmd_default(args):
     if dict(roles(data)).get(args.name) != "generalist":
         die("models.local.yaml has no generalist named %s." % args.name)
     set_default_in(data, args.name)
-    problems = check(data)
-    if problems:
-        for p in problems:
-            print(p, file=sys.stderr)
-        die("making %s the default broke the list's rules." % args.name)
+    require_rules(data, "making %s the default broke the list's rules." % args.name)
     save(data, MODELS_FILE)
     print("%s is now the default. Once the engine serves this, compart pi uses it the "
           "next time it starts." % args.name)
@@ -741,11 +737,7 @@ def cmd_init(args):
 
 def cmd_sync(args):
     data = ensure_list()
-    problems = check(data)
-    if problems:
-        for p in problems:
-            print(p, file=sys.stderr)
-        die("models.local.yaml breaks the rules (above).")
+    require_rules(data, "models.local.yaml breaks the rules (above).")
     md = models_dir()
     sync_list(data, md)
     print("%s has every file models.local.yaml names." % md)
@@ -768,11 +760,31 @@ def cmd_remove(args):
     if len(data["models"]) == 1:
         confirm("%s is the last model. With none, install-models.sh refuses to install "
                 "anything until you add one." % name, args.yes)
-    del data["models"][name]
+    data.setdefault("archive", {})[name] = data["models"].pop(name)
     save(data, MODELS_FILE)
-    print("Removed %s from models.local.yaml. Its files stay in MODELS_DIR; "
-          "./manage-models.sh prune lists the files no model uses." % name)
+    print("Removed %s from models.local.yaml; it's archived under archive:, so "
+          "./manage-models.sh restore %s brings it back. Its files stay in MODELS_DIR; "
+          "./manage-models.sh prune lists the files no model uses." % (name, name))
     offer_install(REPO)
+    return 0
+
+
+def cmd_restore(args):
+    data = ensure_list()
+    name = args.name
+    archive = data.get("archive") or {}
+    if name not in archive:
+        die("no model is archived under %s." % name)
+    if name in data["models"]:
+        die("there's already a model named %s." % name)
+    entry = archive.pop(name)
+    if not archive:
+        data.pop("archive", None)
+    data["models"][name] = entry
+    require_rules(data, "restoring %s breaks the rules." % name)
+    save(data, MODELS_FILE)
+    print("Restored %s. Run ./manage-models.sh sync to fetch its files if they're "
+          "gone." % name)
     return 0
 
 
@@ -849,7 +861,7 @@ def unused_files(data, models_dir):
             if fn.startswith("."):
                 continue
             rel = os.path.relpath(os.path.join(dirpath, fn), models_dir)
-            if rel in ("SHA256SUMS", "SOURCES.tsv", "README.txt"):
+            if rel in ("SHA256SUMS", "README.txt"):
                 continue
             if rel not in used:
                 out.append(rel)
@@ -1076,14 +1088,11 @@ def cmd_add(args):
     data["models"][serve] = model
     if args.default:
         set_default_in(data, serve)
-    problems = check(data)
-    if problems:
-        for p in problems:
-            print(p, file=sys.stderr)
-        die("the new entry for %s breaks the rules." % serve)
+    require_rules(data, "the new entry for %s breaks the rules." % serve)
 
     # Check there's room, then download every file before changing the list,
     # so a failure leaves it as it was; a rerun skips files already here.
+    prepare_models_dir(md)
     need = sum(f["size"] for f in files
                if not (os.path.isfile(os.path.join(md, f["path"]))
                        and recorded_sha256(f["path"], md) == f["sha256"]))
@@ -1111,11 +1120,7 @@ def cmd_add(args):
 
 def cmd_render(args):
     data = ensure_list()
-    problems = check(data)
-    if problems:
-        for p in problems:
-            print(p, file=sys.stderr)
-        die("the list breaks the rules (above).")
+    require_rules(data, "the list breaks the rules (above).")
     md = models_dir()
     problems = synced(data, md)
     for p in problems:
@@ -1165,10 +1170,14 @@ def main():
     a.add_argument("--ttl", type=int)
     a.set_defaults(func=cmd_add)
 
-    r = sub.add_parser("remove", help="remove a model")
+    r = sub.add_parser("remove", help="remove a model (archives it)")
     r.add_argument("name")
     r.add_argument("--yes", action="store_true")
     r.set_defaults(func=cmd_remove)
+
+    rs = sub.add_parser("restore", help="bring back an archived model")
+    rs.add_argument("name")
+    rs.set_defaults(func=cmd_restore)
 
     u = sub.add_parser("update", help="update a file to its publisher's newest version")
     u.add_argument("file")
@@ -1194,7 +1203,6 @@ def main():
     r.set_defaults(func=cmd_render)
 
     args = ap.parse_args()
-    validate_models_dir()
     sys.exit(args.func(args))
 
 

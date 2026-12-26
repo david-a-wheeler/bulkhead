@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from argparse import Namespace
 
 import yaml
 
@@ -155,6 +156,16 @@ class CheckRefusesBad(unittest.TestCase):
     def test_model_name(self):
         self.assertRefused(data(("bad name", generalist())), "a name with a space")
 
+    def test_top_level_allows_archive(self):
+        d = data(("m", generalist()))
+        d["archive"] = {"old": generalist()}
+        self.assertEqual(mm.check(d), [])
+
+    def test_archive_must_be_a_mapping(self):
+        d = data(("m", generalist()))
+        d["archive"] = "nope"
+        self.assertNotEqual(mm.check(d), [])
+
 
 class CheckRefusesBadFiles(unittest.TestCase):
     def refused(self, entry, cmd_path="m.gguf"):
@@ -247,6 +258,53 @@ class Render(unittest.TestCase):
         self.assertIn("--port 8999 ", cfg["macros"]["llama-server"])
         self.assertTrue(cfg["macros"]["sd-server"].endswith("--listen-port 8998"))
         self.assertEqual(cfg["macros"]["models-dir"], "/models")
+
+
+class ArchiveRestore(unittest.TestCase):
+    """remove archives a model under archive:, restore brings it back."""
+
+    def model(self, gguf, default=False):
+        m = {"name": gguf,
+             "cmd": "${llama-server} --model ${models-dir}/%s --ctx-size 4096" % gguf,
+             "proxy": "${proxy}",
+             "capabilities": {"context": 4096, "out": ["text"]},
+             "metadata": {"max_tokens": 4096},
+             "files": [{"path": gguf, "sha256": Z64, "license": "apache-2.0",
+                        "url": "https://example.com/%s" % gguf}]}
+        if default:
+            m["metadata"]["default"] = True
+        return m
+
+    def test_remove_archives_and_restore_brings_back(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "models.local.yaml")
+            orig = mm.MODELS_FILE
+            mm.MODELS_FILE = path
+            try:
+                mm.save({"models": {"i1": self.model("i.gguf", default=True),
+                                    "g1": self.model("g.gguf")}}, path)
+                mm.cmd_remove(Namespace(name="g1", yes=True))
+                d = mm.load(path)
+                self.assertNotIn("g1", d["models"])
+                self.assertIn("g1", d["archive"])
+                mm.cmd_restore(Namespace(name="g1"))
+                d = mm.load(path)
+                self.assertIn("g1", d["models"])
+                self.assertNotIn("archive", d)  # dropped once empty
+            finally:
+                mm.MODELS_FILE = orig
+
+    def test_restore_of_unknown_name_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "models.local.yaml")
+            orig = mm.MODELS_FILE
+            mm.MODELS_FILE = path
+            try:
+                mm.save({"models": {"i1": self.model("i.gguf", default=True)}}, path)
+                with self.assertRaises(SystemExit):
+                    mm.cmd_restore(Namespace(name="nosuch"))
+            finally:
+                mm.MODELS_FILE = orig
 
 
 class RoundTrip(unittest.TestCase):
