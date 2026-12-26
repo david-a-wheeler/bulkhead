@@ -28,7 +28,11 @@ import shutil
 import sys
 import textwrap
 
-import yaml
+try:
+    import yaml
+except ImportError:
+    sys.exit("ERROR: this needs PyYAML. Run it with the venv python that "
+             "host-setup.sh builds: .venv/bin/python3 convert-models.py")
 
 import manage_models as mm
 
