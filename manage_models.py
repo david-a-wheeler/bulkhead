@@ -19,6 +19,8 @@ Config comes from the environment the manage-models.sh wrapper sets:
 MODELS_DIR. The list and initial-models.yaml sit beside this file.
 """
 
+from __future__ import annotations
+
 import argparse
 import datetime
 import hashlib
@@ -28,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Any, Callable, NoReturn
 
 import yaml
 
@@ -61,16 +64,16 @@ URL = re.compile(r"https://[A-Za-z0-9._~:/%+=-]+\Z")
 MODEL_FILE_EXT = (".gguf", ".safetensors")
 
 
-def die(msg):
+def die(msg: str) -> NoReturn:
     print("ERROR: %s" % msg, file=sys.stderr)
     sys.exit(1)
 
 
-def warn(msg):
+def warn(msg: str) -> None:
     print("WARNING: %s" % msg, file=sys.stderr)
 
 
-def sha256_file(path):
+def sha256_file(path: str) -> str:
     """A file's SHA-256, in hex."""
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -79,7 +82,7 @@ def sha256_file(path):
     return h.hexdigest()
 
 
-def curl(args):
+def curl(args: list[str]) -> str:
     """Run curl with args, returning its stdout. Dies on failure. curl, not
     urllib, so the system CA bundle and HTTPS_PROXY apply as everywhere
     else in this repo."""
@@ -96,7 +99,7 @@ class Dumper(yaml.SafeDumper):
     pass
 
 
-def _str_representer(dumper, data):
+def _str_representer(dumper: yaml.SafeDumper, data: str) -> Any:
     style = "|" if "\n" in data else None
     return dumper.represent_scalar("tag:yaml.org,2002:str", data, style=style)
 
@@ -105,7 +108,7 @@ Dumper.add_representer(str, _str_representer)
 
 
 # --- loading and saving ----------------------------------------------------
-def load(path):
+def load(path: str) -> dict[str, Any]:
     """The list in path, as a dict. Dies if it isn't valid YAML or a mapping."""
     if not os.path.isfile(path):
         die("there's no %s yet; run ./manage-models.sh init." % os.path.basename(path))
@@ -119,7 +122,7 @@ def load(path):
     return data
 
 
-def save(data, path):
+def save(data: dict[str, Any], path: str) -> None:
     """Write data to path as YAML: the HEADER comment, then the list, with
     notes kept as readable blocks."""
     with open(path, "w") as f:
@@ -133,10 +136,10 @@ def save(data, path):
 # entry out of llama-swap's config. They catch mistakes (a pasted
 # --host 0.0.0.0), not a deliberate attacker: anyone who can write these
 # files can change our scripts too. check returns a list of problems.
-def check(data):
+def check(data: dict[str, Any]) -> list[str]:
     problems = []
 
-    def bad(msg):
+    def bad(msg: str) -> None:
         problems.append(msg)
 
     extra = set(data) - {"models", "archive"}
@@ -161,7 +164,7 @@ def check(data):
     return problems
 
 
-def require_rules(data, msg):
+def require_rules(data: dict[str, Any], msg: str) -> None:
     """check(data); print each problem and die if there's any."""
     problems = check(data)
     for p in problems:
@@ -170,7 +173,8 @@ def require_rules(data, msg):
         die(msg)
 
 
-def check_model(name, m, seen_files, seen_defaults, bad):
+def check_model(name: str, m: Any, seen_files: dict[str, tuple[Any, ...]],
+                seen_defaults: list[str], bad: Callable[[str], None]) -> None:
     if not isinstance(m, dict):
         bad("%s: must be a mapping of its settings" % name)
         return
@@ -232,7 +236,7 @@ def check_model(name, m, seen_files, seen_defaults, bad):
         bad("%s: %s is both a downloaded file and a generated one" % (name, p))
 
 
-def used_files(cmd, name, bad):
+def used_files(cmd: str, name: str, bad: Callable[[str], None]) -> set[str]:
     """The MODELS_DIR-relative paths cmd uses, expanding split GGUF parts."""
     used = set()
     for f in re.findall(r"\$\{models-dir\}/([^ \"\']+)", cmd):
@@ -249,7 +253,8 @@ def used_files(cmd, name, bad):
     return used
 
 
-def check_files(name, files, seen_files, bad):
+def check_files(name: str, files: Any, seen_files: dict[str, tuple[Any, ...]],
+                bad: Callable[[str], None]) -> set[str]:
     """Validate a model's files list; return the set of its paths."""
     paths = set()
     if files is None:
@@ -264,7 +269,8 @@ def check_files(name, files, seen_files, bad):
     return paths
 
 
-def check_file_entry(name, entry, seen_files, bad):
+def check_file_entry(name: str, entry: Any, seen_files: dict[str, tuple[Any, ...]],
+                     bad: Callable[[str], None]) -> str | None:
     if not isinstance(entry, dict):
         bad("%s: each files entry must be a mapping with path, sha256, license, and url" % name)
         return None
@@ -288,7 +294,7 @@ def check_file_entry(name, entry, seen_files, bad):
     return path
 
 
-def check_generated(name, generated, bad):
+def check_generated(name: str, generated: Any, bad: Callable[[str], None]) -> set[str]:
     paths = set()
     if generated is None:
         return paths
@@ -304,7 +310,7 @@ def check_generated(name, generated, bad):
     return paths
 
 
-def path_ok(p):
+def path_ok(p: str) -> bool:
     """A path in MODELS_DIR or one subdirectory: one or two plain name
     components, neither '.' or '..'."""
     parts = p.split("/")
@@ -314,7 +320,7 @@ def path_ok(p):
 
 
 # --- queries ---------------------------------------------------------------
-def roles(data):
+def roles(data: dict[str, Any]) -> list[tuple[str, str]]:
     """[(name, "generalist"|"specialist")] in file order."""
     out = []
     for name, m in (data.get("models") or {}).items():
@@ -323,7 +329,7 @@ def roles(data):
     return out
 
 
-def model_files(data):
+def model_files(data: dict[str, Any]) -> list[tuple[Any, Any, Any, Any]]:
     """[(path, sha256, license, url)] for every file entry, each once (a
     file two models share is listed the same way), sorted by path."""
     rows = set()
@@ -334,7 +340,7 @@ def model_files(data):
     return sorted(rows)
 
 
-def generated_files(data):
+def generated_files(data: dict[str, Any]) -> list[str]:
     out = set()
     for m in (data.get("models") or {}).values():
         for p in (m or {}).get("generated") or []:
@@ -343,14 +349,14 @@ def generated_files(data):
     return sorted(out)
 
 
-def default_name(data):
+def default_name(data: dict[str, Any]) -> str | None:
     for name, m in (data.get("models") or {}).items():
         if isinstance(m, dict) and (m.get("metadata") or {}).get("default") is True:
             return name
     return None
 
 
-def synced(data, models_dir):
+def synced(data: dict[str, Any], models_dir: str) -> list[str]:
     """Problems if MODELS_DIR lacks a file the list names (by SHA256SUMS),
     or a generated file. Empty when everything is there."""
     sums = read_sums(models_dir)
@@ -367,8 +373,8 @@ def synced(data, models_dir):
 
 
 # --- rendering llama-swap's config -----------------------------------------
-def render_config(data, api_key, llama_server, sd_server,
-                  generalist_port, specialist_port, models_dir):
+def render_config(data: dict[str, Any], api_key: str, llama_server: str, sd_server: str,
+                  generalist_port: int, specialist_port: int, models_dir: str) -> str:
     """llama-swap's config for the list: our settings, the models, and a
     group per role (each swaps within itself and leaves the other alone)."""
     members = {"generalists": [], "specialists": []}
@@ -402,7 +408,7 @@ def render_config(data, api_key, llama_server, sd_server,
 
 
 # --- Hugging Face ----------------------------------------------------------
-def hf_parse(url):
+def hf_parse(url: str) -> tuple[str, str, str, str] | None:
     """If url is a Hugging Face file link (a blob or resolve link), return
     (repo, rev, path, download_url); else None."""
     if not url.startswith(HF + "/"):
@@ -422,7 +428,7 @@ def hf_parse(url):
     return repo, rev, path, "%s/%s/resolve/%s/%s" % (HF, repo, rev, path)
 
 
-def hf_file_info(repo, rev, path):
+def hf_file_info(repo: str, rev: str, path: str) -> tuple[str | None, int | None, str]:
     """(sha256, size, last-changed date) for one file, or (None, ...) if HF
     has no such file or publishes no SHA-256 for it."""
     out = curl(["--data-urlencode", "paths=" + path, "-d", "expand=true",
@@ -435,7 +441,7 @@ def hf_file_info(repo, rev, path):
     return (info.get("lfs") or {}).get("oid"), info.get("size"), date
 
 
-def hf_repo_info(repo):
+def hf_repo_info(repo: str) -> tuple[Any, str, Any, str | None]:
     """(gated, license, context_length, vision-projector path or None)."""
     out = curl(["-g", "%s/api/models/%s?expand[]=gguf&expand[]=cardData"
                 "&expand[]=gated&expand[]=siblings" % (HF, repo)])
@@ -449,7 +455,7 @@ def hf_repo_info(repo):
     projectors = [s.get("rfilename", "") for s in info.get("siblings") or []
                   if re.search(r"(^|/)mmproj[^/]*\.gguf$", s.get("rfilename", ""), re.I)]
 
-    def rank(p):
+    def rank(p: str) -> int:
         pl = p.lower()
         if re.search(r"[-_.]f16\.gguf$", pl): return 0
         if re.search(r"bf16\.gguf$", pl): return 1
@@ -460,14 +466,14 @@ def hf_repo_info(repo):
 
 
 # --- downloading and the records in MODELS_DIR -----------------------------
-def model_file(url, subdir=""):
+def model_file(url: str, subdir: str = "") -> str:
     """The path a URL's file goes to in MODELS_DIR: its file name, maybe in
     a subdirectory."""
     name = url.split("?", 1)[0].rsplit("/", 1)[-1]
     return subdir + "/" + name if subdir else name
 
 
-def split_parts(url):
+def split_parts(url: str) -> list[str]:
     """If url names the first part of a split GGUF, every part's URL in
     order; else just url."""
     base = url.split("?", 1)[0]
@@ -482,7 +488,7 @@ def split_parts(url):
             for k in range(1, int(total) + 1)]
 
 
-def prepare_models_dir(models_dir):
+def prepare_models_dir(models_dir: str) -> None:
     os.makedirs(models_dir, exist_ok=True)
     os.chmod(models_dir, 0o755)
     if shutil.which("tmutil"):  # keep multi-GB files out of Time Machine
@@ -490,11 +496,11 @@ def prepare_models_dir(models_dir):
                        capture_output=True)  # best effort
 
 
-def sums_path(models_dir):
+def sums_path(models_dir: str) -> str:
     return os.path.join(models_dir, "SHA256SUMS")
 
 
-def read_sums(models_dir):
+def read_sums(models_dir: str) -> dict[str, str]:
     """{path: sha256} from MODELS_DIR's SHA256SUMS; empty if there's none."""
     rows = {}
     p = sums_path(models_dir)
@@ -507,11 +513,11 @@ def read_sums(models_dir):
     return rows
 
 
-def recorded_sha256(relpath, models_dir):
+def recorded_sha256(relpath: str, models_dir: str) -> str | None:
     return read_sums(models_dir).get(relpath)
 
 
-def rewrite_sums(rows, models_dir):
+def rewrite_sums(rows: dict[str, str], models_dir: str) -> None:
     tmp = sums_path(models_dir) + ".new"
     with open(tmp, "w") as f:
         for path in sorted(rows):
@@ -519,7 +525,7 @@ def rewrite_sums(rows, models_dir):
     os.replace(tmp, sums_path(models_dir))
 
 
-def record_sha256(relpath, sha, models_dir):
+def record_sha256(relpath: str, sha: str | None, models_dir: str) -> None:
     """Record relpath's SHA-256 in MODELS_DIR's SHA256SUMS, or (sha None)
     forget it. SHA256SUMS records every checked file, used or not, so each
     is hashed once."""
@@ -530,7 +536,7 @@ def record_sha256(relpath, sha, models_dir):
     rewrite_sums(rows, models_dir)
 
 
-def have_file(relpath, sha, models_dir):
+def have_file(relpath: str, sha: str, models_dir: str) -> bool:
     dest = os.path.join(models_dir, relpath)
     if not os.path.isfile(dest):
         return False
@@ -541,7 +547,8 @@ def have_file(relpath, sha, models_dir):
     return rec == sha
 
 
-def reusable_file(relpath, sha, data, models_dir):
+def reusable_file(relpath: str, sha: str, data: dict[str, Any],
+                  models_dir: str) -> str | None:
     """Where MODELS_DIR already has this file by its SHA-256: a path the
     list names with it, or a file of the same name here. So adding a model
     doesn't download a file again just because its path differs."""
@@ -559,7 +566,7 @@ def reusable_file(relpath, sha, data, models_dir):
     return None
 
 
-def fetch_model(url, sha, license, relpath, models_dir):
+def fetch_model(url: str, sha: str, license: str, relpath: str, models_dir: str) -> None:
     """Download one model file to MODELS_DIR/relpath, replacing any older
     copy only once the new one passes every check. It goes to .partial
     first (a rerun resumes it), is checked against its SHA-256 and its
@@ -595,7 +602,7 @@ def fetch_model(url, sha, license, relpath, models_dir):
     record_sha256(relpath, sha, models_dir)
 
 
-def sync_list(data, models_dir):
+def sync_list(data: dict[str, Any], models_dir: str) -> None:
     """Make MODELS_DIR match the list, and forget records of files that are
     gone."""
     prepare_models_dir(models_dir)
@@ -608,7 +615,7 @@ def sync_list(data, models_dir):
 
 
 # --- cooling period --------------------------------------------------------
-def cooling_cutoff():
+def cooling_cutoff() -> str:
     days = os.environ.get("INFER_COOLING_DAYS", "")
     if not days.isdigit():
         die("config.sh's INFER_COOLING_DAYS isn't a number of days.")
@@ -616,7 +623,7 @@ def cooling_cutoff():
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def too_new(date, cutoff):
+def too_new(date: str, cutoff: str) -> bool:
     """True if date (an HF last-changed date) is after the cutoff, or
     unknown."""
     if not date:
@@ -626,7 +633,7 @@ def too_new(date, cutoff):
 
 
 # --- prompts ---------------------------------------------------------------
-def confirm(message, yes):
+def confirm(message: str, yes: bool) -> None:
     print(message)
     if yes:
         return
@@ -636,7 +643,7 @@ def confirm(message, yes):
         die("left models.local.yaml as it was.")
 
 
-def offer_install(script_dir):
+def offer_install(script_dir: str) -> None:
     install = os.path.join(script_dir, "install-models.sh")
     if sys.stdin.isatty() and shutil.which("launchctl"):
         if input("Run ./install-models.sh now, so the engine serves this? [y/N] ").strip().lower() in ("y", "yes"):
@@ -645,7 +652,7 @@ def offer_install(script_dir):
 
 
 # --- CLI -------------------------------------------------------------------
-def models_dir():
+def models_dir() -> str:
     """MODELS_DIR, which must be a plain absolute path below /, since
     commands delete files under it: no trailing "/", "//", ".", or ".."."""
     d = os.environ.get("MODELS_DIR")
@@ -658,7 +665,7 @@ def models_dir():
     return d
 
 
-def ensure_list():
+def ensure_list() -> dict[str, Any]:
     """The list, started from initial-models.yaml if there isn't one yet."""
     if not os.path.isfile(MODELS_FILE):
         initial = load(INITIAL_MODELS)
@@ -672,7 +679,7 @@ def ensure_list():
     return load(MODELS_FILE)
 
 
-def set_default_in(data, name):
+def set_default_in(data: dict[str, Any], name: str) -> None:
     """Make name the only model with metadata.default: true, without
     giving the others an empty metadata section they didn't have."""
     for n, m in data["models"].items():
@@ -682,7 +689,7 @@ def set_default_in(data, name):
             m["metadata"].pop("default", None)
 
 
-def cmd_check(args):
+def cmd_check(args: argparse.Namespace) -> int:
     data = ensure_list()
     problems = check(data)
     for p in problems:
@@ -693,7 +700,7 @@ def cmd_check(args):
     return 0
 
 
-def cmd_list(args):
+def cmd_list(args: argparse.Namespace) -> int:
     data = ensure_list()
     d = default_name(data)
     for name, role in roles(data):
@@ -701,7 +708,7 @@ def cmd_list(args):
     return 0
 
 
-def cmd_default(args):
+def cmd_default(args: argparse.Namespace) -> int:
     data = ensure_list()
     if not args.name:
         d = default_name(data)
@@ -720,14 +727,14 @@ def cmd_default(args):
     return 0
 
 
-def cmd_files(args):
+def cmd_files(args: argparse.Namespace) -> int:
     data = ensure_list()
     for path, sha, lic, url in model_files(data):
         print("%s %s %s %s" % (path, sha, lic, url))
     return 0
 
 
-def cmd_init(args):
+def cmd_init(args: argparse.Namespace) -> int:
     if os.path.isfile(MODELS_FILE):
         print("models.local.yaml already exists.")
     else:
@@ -735,7 +742,7 @@ def cmd_init(args):
     return 0
 
 
-def cmd_sync(args):
+def cmd_sync(args: argparse.Namespace) -> int:
     data = ensure_list()
     require_rules(data, "models.local.yaml breaks the rules (above).")
     md = models_dir()
@@ -748,7 +755,7 @@ def cmd_sync(args):
     return 0
 
 
-def cmd_remove(args):
+def cmd_remove(args: argparse.Namespace) -> int:
     data = ensure_list()
     name = args.name
     if name not in data["models"]:
@@ -769,7 +776,7 @@ def cmd_remove(args):
     return 0
 
 
-def cmd_restore(args):
+def cmd_restore(args: argparse.Namespace) -> int:
     data = ensure_list()
     name = args.name
     archive = data.get("archive") or {}
@@ -788,7 +795,7 @@ def cmd_restore(args):
     return 0
 
 
-def cmd_update(args):
+def cmd_update(args: argparse.Namespace) -> int:
     data = ensure_list()
     md = models_dir()
     path = args.file
@@ -818,7 +825,7 @@ def cmd_update(args):
     return 0
 
 
-def cmd_outdated(args):
+def cmd_outdated(args: argparse.Namespace) -> int:
     data = ensure_list()
     cutoff = cooling_cutoff()
     checked = actionable = 0
@@ -850,7 +857,7 @@ def cmd_outdated(args):
     return 0
 
 
-def unused_files(data, models_dir):
+def unused_files(data: dict[str, Any], models_dir: str) -> list[str]:
     """Files in MODELS_DIR no model uses (not our records, not hidden)."""
     if not os.path.isdir(models_dir):
         return []
@@ -868,7 +875,7 @@ def unused_files(data, models_dir):
     return sorted(out)
 
 
-def human_size(n):
+def human_size(n: int) -> str:
     size = float(n)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if size < 1024:
@@ -876,7 +883,7 @@ def human_size(n):
         size /= 1024
 
 
-def explain_unused(relpath, models_dir):
+def explain_unused(relpath: str, models_dir: str) -> None:
     size = human_size(os.path.getsize(os.path.join(models_dir, relpath)))
     if relpath.endswith(".partial"):
         print("  %s (%s): an unfinished download; rerun what started it to finish it."
@@ -894,7 +901,7 @@ def explain_unused(relpath, models_dir):
               "./manage-models.sh add NAME [--dir DIR] --sd-args ARGS")
 
 
-def cmd_prune(args):
+def cmd_prune(args: argparse.Namespace) -> int:
     data = ensure_list()
     md = models_dir()
     if args.file and not args.delete:
@@ -931,7 +938,7 @@ def cmd_prune(args):
     return 0
 
 
-def cmd_add(args):
+def cmd_add(args: argparse.Namespace) -> int:
     data = ensure_list()
     md = models_dir()
     serve = args.name
@@ -950,7 +957,7 @@ def cmd_add(args):
 
     ctx_holder = {"ctx": None}
 
-    def resolve(given, subdir, require_hf):
+    def resolve(given: str, subdir: str, require_hf: bool) -> dict[str, Any]:
         size = 0
         parsed = hf_parse(given)
         if parsed:
@@ -1118,7 +1125,7 @@ def cmd_add(args):
     return 0
 
 
-def cmd_render(args):
+def cmd_render(args: argparse.Namespace) -> int:
     data = ensure_list()
     require_rules(data, "the list breaks the rules (above).")
     md = models_dir()
@@ -1140,7 +1147,7 @@ def cmd_render(args):
     return 0
 
 
-def main():
+def main() -> NoReturn:
     ap = argparse.ArgumentParser(description="manage the host's local AI model list")
     sub = ap.add_subparsers(dest="command", required=True)
 
