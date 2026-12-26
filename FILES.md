@@ -20,30 +20,33 @@ What each file in this repository does. For what bulkhead is, see
   named after what they do rather than how. Today there's exactly one
   implementation of each (macOS Keychain, UTM's `utmctl`); see
   architecture.md's "Currently supported" note.
-- `host-models.sh`: the rules for the list of models, and turning it
-  into llama-swap's config. `manage-models.sh`, `install-models.sh`, and
-  `host-setup.sh` source it. The list-checking awk program is in
-  `host-models-check.awk`, which `infer_models_ok` runs by name, so it
-  can be read and tested on its own.
+- `manage_models.py`: the host's model list (`models.local.yaml`) as
+  data: reading and checking it, the queries the other scripts need
+  (roles, files, default), rendering llama-swap's config, and the changes
+  (`add`, `remove`, `default`, `update`, `sync`, `outdated`, `prune`,
+  `restore`). A model's bookkeeping (its `files`, `generated`, and
+  `notes`) lives in real YAML fields llama-swap ignores, so a load-and-dump
+  keeps all of it. `tests/test_models.py` checks it.
 - `host-install.sh`: where the engine's files go, and installing them
   root-owned, each checked before it replaces the running engine's.
   `host-setup.sh` and `install-models.sh` source it.
 - `host-setup.sh`: host setup (macOS today): what every Mac gets, then
   each part `config.sh`'s `PARTS` lists that has a file in `host-parts/`
   (`secrets.sh`, the secrets server; `engine.sh`, the local AI engine).
-- `manage-models.sh`: manages the host's models, without sudo: `list`
-  them; `add` a generalist from its GGUF file's Hugging Face link (with
-  its vision projector, if the repository has one), or a specialist
-  from the sd-server arguments you'd use (`--sd-args`, each model file
-  written as its link); `remove` any model; `default` to show or set
-  the default; `sync` to download what the list names (only GGUF and
-  safetensors, matching their published SHA-256); `outdated` and
-  `update` to find and install publishers' updates (`host-setup.sh`
-  runs `outdated --quiet`, which lists only what you can act on); and `prune` to find
-  files no model uses, with how to serve each (and with `--delete`,
-  delete them). It changes only
-  `models.local.yaml` and `MODELS_DIR`, never the repo. `default` and
-  `add --default` set the default with `manage-models-set-default.awk`.
+- `manage-models.sh`: a thin wrapper that runs `manage_models.py` under
+  the venv `host-setup.sh` builds (see that entry). It manages the host's
+  models, without sudo: `list` them; `add` a generalist from its GGUF
+  file's Hugging Face link (with its vision projector, if the repository
+  has one), or a specialist from the sd-server arguments you'd use
+  (`--sd-args`, each model file written as its link); `remove` any model
+  (which archives it under the list's `archive:` section); `restore` to
+  bring an archived model back; `default` to show or set the default;
+  `sync` to download what the list names (only GGUF and safetensors,
+  matching their published SHA-256); `outdated` and `update` to find and
+  install publishers' updates (`host-setup.sh` runs `outdated --quiet`,
+  which lists only what you can act on); and `prune` to find files no
+  model uses, with how to serve each (and with `--delete`, delete them).
+  It changes only `models.local.yaml` and `MODELS_DIR`, never the repo.
 - `install-models.sh`: has the engine serve `models.local.yaml`: checks
   it, installs llama-swap's config from it (with sudo, asking for your
   password), and restarts the engine (unless `--no-restart`).
@@ -54,8 +57,9 @@ What each file in this repository does. For what bulkhead is, see
   `vm-setup.sh`; run it yourself (outside any sandbox) to update just
   nono, then restart agent sessions.
 - `initial-models.yaml`: the models a new host starts with, with their
-  sampling defaults and files, in llama-swap's format. Its opening
-  comment has the rules for `models.local.yaml`.
+  sampling defaults and files, in the list's format (llama-swap's
+  `models:` section plus the `files`/`generated`/`notes` fields of our
+  own). Its opening comment has the rules for `models.local.yaml`.
 - `infer-check.sh`: run on the Mac to check that the engine really
   serves each model (a few tokens, or one image to look at), showing
   why when one fails.
@@ -203,7 +207,7 @@ What each file in this repository does. For what bulkhead is, see
   needs nothing done on a VM.
 - `extract-chat-template.py`: writes the chat template embedded in a
   GGUF to a `.jinja` file beside it, for a model's `--chat-template`
-  (and its `# generated:` line).
+  (listed in that model's `generated:` field).
 - `compart pi` (`compart-site/harnesses/pi`) runs pi against the Mac's
   models, adding only the engine's port to the shared network allowlist
   (from `infer-models --url`). Each time, it turns `infer-models`'

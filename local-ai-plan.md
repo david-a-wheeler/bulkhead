@@ -178,7 +178,7 @@ be malicious and try to send my sensitive data out. So:
     (`metadata.max_tokens`), and sampling defaults. `host-setup.sh`
     puts our settings in front (the API key, and macros holding the
     flags every model needs) and checks the file's rules
-    (`infer_models_ok` in `host-models.sh`). Each time `nopi` starts,
+    (`manage_models.py`'s `check`). Each time `nopi` starts,
     it builds pi's `models.json` (`contextWindow`, `maxTokens`, `input`)
     and picks the default (`metadata.default`) from the engine's
     `/v1/models` through the tunnel (see "Clients learn the models from
@@ -371,7 +371,7 @@ be malicious and try to send my sensitive data out. So:
   only when needed, and sets its own short `ttl` (at most an hour;
   flux's is 10 minutes), since it also uses memory and is reachable
   without the key while loaded. At most one of each runs at a time.
-  `infer_llama_swap_yaml` writes one llama-swap group per role, each
+  `manage_models.py`'s `render_config` writes one llama-swap group per role, each
   with `swap: true` (it runs one of its models at a time) and
   `exclusive: false` (it leaves the other group alone). I confirmed
   that in llama-swap v265's source and with stand-in backends: flux ran
@@ -829,8 +829,8 @@ What ZDR here doesn't mean:
   that's missing or whose SHA-256 changed: to `FILE.partial` first,
   deleting it and stopping on a SHA-256 mismatch. `SHA256SUMS` (check
   with `shasum -a 256 -c SHA256SUMS`) records every checked file in
-  `MODELS_DIR`, and `SOURCES.tsv` logs each download (source URL, license, date, and
-  the Hugging Face commit it came from).
+  `MODELS_DIR`. Each file's source URL and license live in the list's
+  `files` entry for it.
 * `manage-models.sh add` (first as `add-model.sh`, 2026-10-20) adds a
   model from its Hugging Face link: it gets the SHA-256, license, and
   context length from Hugging Face's API (recording `NOASSERTION` when
@@ -941,19 +941,27 @@ by 2026-10-25.
   hand, e.g., to use a llama-swap option our scripts don't know;
   `manage-models.sh check` then tells you whether it still follows the
   rules, and MODELS_DIR has its files.
-* Both use llama-swap's `models:` section, plus one comment line per
-  file, inside the entry that uses it:
+* Both use llama-swap's `models:` section, plus fields of our own that
+  llama-swap ignores and never serves, so the list holds no secret and
+  nothing here leaves the host. Each model lists the files its `cmd`
+  downloads, as `files` entries:
   ```yaml
     flux2-klein-4b:
-      # file: flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf SHA256 LICENSE URL
       cmd: ${sd-server} --diffusion-model ${models-dir}/flux2-klein-4b/...
+      files:
+        - path: flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf
+          sha256: SHA256
+          license: LICENSE
+          url: URL
   ```
-  The fields are the path in `MODELS_DIR` (the URL's file name, maybe
-  in one subdirectory), the publisher's SHA-256, the license, and the
-  URL. These are comments, so llama-swap never sees them, and we use no
-  keys of our own. A file that two models share is listed in both
-  entries, and the lines must agree. Each entry must list exactly the
-  files its `cmd` uses. Removing a model means deleting its entry.
+  Each entry is the path in `MODELS_DIR` (the URL's file name, maybe in
+  one subdirectory), the publisher's SHA-256, the license, and the URL.
+  A file that two models share is listed in both entries, and they must
+  agree. Each entry must list exactly the files its `cmd` uses. A model
+  also has a `notes` field for prose about it: a field, not a comment,
+  because `manage-models.sh` rewrites the file and removes comments.
+  Removing a model archives its entry under the list's `archive:`
+  section, so `restore` brings it back.
 * In `MODELS_DIR`, `SHA256SUMS` records the SHA-256 of every file
   that's been checked, whether or not a model uses it, so each file is
   hashed once: when it's downloaded, or first found without a record.
@@ -963,9 +971,9 @@ by 2026-10-25.
   2026-10-22.) I kept one `SHA256SUMS` rather than a `FILE.sha256`
   beside each file: it's the convention for a directory of files (e.g.,
   Debian's), one `shasum -c` checks everything, and the Mac's already
-  has every record. `SOURCES.tsv` is a log,
-  appended to at each download and never edited, so it also records
-  models you've since removed.
+  has every record. (Each file's source URL and license live in the
+  list's `files` entries, and a removed model's in its `archive:`
+  entry, so there's no separate log.)
 
 **Scripts.** Each has one job, and only `install-models.sh` and
 `host-setup.sh` use sudo. Neither gets a passwordless sudoers rule,
@@ -975,19 +983,18 @@ runs.
 * `manage-models.sh` (renamed from `add-model.sh`; no sudo) manages the
   list and the files in `MODELS_DIR`. Every command first runs `init`
   if there's no list yet.
-  * `init`: copy `initial-models.yaml` to `models.local.yaml`, with its
-    own opening paragraph. It once also did a one-time migration
-    (below).
+  * `init`: start `models.local.yaml` from `initial-models.yaml`.
   * `list`: print each model's name and role, marking the default.
   * `add NAME URL` (a generalist) and `add NAME --sd-args ARGS` (a
-    specialist): one entry, with its file lines. `--default` makes a
-    new generalist the default, and a repository's vision projector
+    specialist): one entry, with its `files` entries. `--default` makes
+    a new generalist the default, and a repository's vision projector
     comes along unless `--no-mmproj` (see "Vision"). It downloads every
     file before it changes the list, and never a file `MODELS_DIR`
     already has, even under another path. A file another model lists
-    is shared, and keeps the line it has.
-  * `remove NAME`: delete NAME's entry, for any model, including the
-    initial ones. Removing the default or the last model asks first,
+    is shared, and keeps the entry it has.
+  * `remove NAME`: archive NAME's entry under the list's `archive:`
+    section, for any model, including the initial ones; `restore NAME`
+    brings it back. Removing the default or the last model asks first,
     since afterward `nopi` picks no model until you set a default, or
     `install-models.sh` has nothing to install. Without a terminal to
     ask on, it refuses unless you add `--yes`. The files stay until you
@@ -1000,12 +1007,13 @@ runs.
     it from the rest. Once the engine serves the change, each client
     learns it the next time it starts (see "Clients learn the models
     from the engine").
-  * `check`: the list's rules (`infer_models_ok`), and that `MODELS_DIR`
-    has each file it names, in that version. The rules now include the
-    file lines, and that at most one model is the default, and it's a
-    generalist (before, nothing on the host checked that, and
-    `vm-setup.sh` silently took the first). No default is only a
-    warning, since you may be between models.
+  * `check`: the list's rules (`manage_models.py`'s `check`): that each
+    model's `cmd` and `proxy` fit its role, that its `files` match what
+    its `cmd` uses, and that at most one model is the default, and it's
+    a generalist (before, nothing on the host checked that, and
+    `vm-setup.sh` silently took the first). `render` and `sync` also
+    check that `MODELS_DIR` has each file, in that version. No default
+    is only a warning, since you may be between models.
   * `sync`: make `MODELS_DIR` match the list: download each missing
     file, and each file whose line's SHA-256 differs from the one
     `SHA256SUMS` records for it (to `FILE.partial`, replacing the old
@@ -1020,10 +1028,9 @@ runs.
     `INFER_COOLING_DAYS` unless `--force`), and only then write its new
     SHA-256 into each of its lines in the list.
   * `prune [--delete [FILE]]`: list the files in `MODELS_DIR` that no
-    entry names, each with its size, its URL (from `SOURCES.tsv`), and
-    the `add` command that would serve it. It deletes them only with
-    `--delete` (all of them, or just FILE), so a typo in the list can't
-    cost a 40 GB download.
+    entry names, each with its size and the `add` command that would
+    serve it. It deletes them only with `--delete` (all of them, or just
+    FILE), so a typo in the list can't cost a 40 GB download.
 
   It refuses a `MODELS_DIR` that isn't a plain absolute path below `/`
   (e.g., an empty one in `config.local.sh`), since `prune --delete`
