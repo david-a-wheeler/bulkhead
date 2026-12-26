@@ -3,8 +3,7 @@
 # install the local AI engine's files root-owned (with sudo): where they
 # go, and the staging that checks each one before it replaces the
 # running engine's. manage-models.sh doesn't source this, since it never
-# uses sudo. macOS only. Source this after config.sh, common.sh, and
-# host-models.sh:
+# uses sudo. macOS only. Source this after config.sh and common.sh:
 #   . "$(dirname "$0")/host-install.sh"
 
 # shellcheck disable=SC2034 # These are for the scripts that source this file.
@@ -17,7 +16,7 @@
   INFER_SUDOERS=/etc/sudoers.d/infer
   # The backends listen here: the generalist (a llama-server) on one port
   # and the specialist (an sd-server) on the other, at most one of each at
-  # a time (see infer_llama_swap_yaml in host-models.sh).
+  # a time (see render_config in manage_models.py).
   INFER_GENERALIST_PORT=8999
   INFER_SPECIALIST_PORT=8998
   # Each release goes in its own root-owned directory under these, and a
@@ -40,19 +39,15 @@ check_config() {
 
 # Usage: render_engine_config OUT
 # Writes llama-swap's config for the models in models.local.yaml to OUT,
-# using LLAMA_SERVER, SD_SERVER, and infer_key. Stops if the list breaks
-# its rules, or MODELS_DIR doesn't have its files yet.
+# using LLAMA_SERVER, SD_SERVER, and infer_key. manage_models.py (through
+# the manage-models.sh wrapper) checks the list, that MODELS_DIR has its
+# files, and warns if no model is the default.
 render_engine_config() {
-  [ -f "$INFER_MODELS" ] ||
-    die "there's no models.local.yaml yet; run ./manage-models.sh init."
-  infer_models_follow_rules
-  infer_models_synced "$INFER_MODELS" ||
-    die "MODELS_DIR doesn't have every file models.local.yaml names (above)."
-  [ -n "$(infer_models_default "$INFER_MODELS")" ] ||
-    echo "WARNING: no model is the default, so vm-setup.sh will stop; set one with ./manage-models.sh default NAME." >&2
   # shellcheck disable=SC2154 # host-setup.sh, which sources this file, sets infer_key.
-  infer_llama_swap_yaml "$infer_key" "$LLAMA_SERVER" "$INFER_GENERALIST_PORT" \
-    "$SD_SERVER" "$INFER_SPECIALIST_PORT" "$INFER_MODELS" > "$1"
+  "$SCRIPT_DIR/manage-models.sh" render \
+    --api-key "$infer_key" --llama-server "$LLAMA_SERVER" \
+    --sd-server "$SD_SERVER" --generalist-port "$INFER_GENERALIST_PORT" \
+    --specialist-port "$INFER_SPECIALIST_PORT" --out "$1"
 }
 
 # Stage each file, check it, and only then put them all in place, so a

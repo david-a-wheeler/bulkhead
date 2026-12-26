@@ -57,7 +57,7 @@ else
 fi
 
 # Plain scripts: no @@VAR@@ templating, safe to check as-is.
-PLAIN_SCRIPTS="ci.sh config.sh people/dwheeler/config.sh common.sh vm-parts/secrets.sh vm-parts/compart.sh vm-parts/engine.sh vm-parts/goose.sh vm-parts/more-agents.sh host-parts/secrets.sh host-parts/engine.sh host-backend.sh host-models.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
+PLAIN_SCRIPTS="ci.sh config.sh people/dwheeler/config.sh common.sh vm-parts/secrets.sh vm-parts/compart.sh vm-parts/engine.sh vm-parts/goose.sh vm-parts/more-agents.sh host-parts/secrets.sh host-parts/engine.sh host-backend.sh host-install.sh host-setup.sh infer-check.sh infer-doctor.sh infer-start.sh manage-models.sh install-models.sh vm-setup.sh install-nono-deb.sh vm-piper-install.sh vm-speech-setup.sh speechd-piper claude-unsandboxed my-gen-image host-secrets.sh infer-access.sh rotate-github-pat.sh rotate-heroku-key.sh heroku-session gh-session vm-git-helper check-prose-style.sh git-commit-msg tests/sleep-test.sh tests/stand-in-curl.sh"
 
 step "shellcheck (plain scripts)"
 # shellcheck disable=SC2086
@@ -232,10 +232,11 @@ case "$out" in
   *) failed "infer-models with no tunnel said: $out" ;;
 esac
 
-step "host models (tests/test_host_models.sh)"
-# initial-models.yaml and the list's rules, llama-swap's config from it,
-# and infer-models and pi-models.jq on llama-swap's real listing.
-{ shellcheck -x tests/test_host_models.sh && tests/test_host_models.sh; } || failed "$step_name"
+step "infer-models (tests/test_infer_models.sh)"
+# infer-models, pi-models.jq, and goose-llama-swap.jq on llama-swap's
+# real listing, and that infer-models refuses bad ones. The list's rules
+# and the config rendering are in tests/test_models.py.
+{ shellcheck -x tests/test_infer_models.sh && tests/test_infer_models.sh; } || failed "$step_name"
 
 step "release archive checks (archive_names_ok, unpacked_tree_ok)"
 # install_release in host-setup.sh lists each release's archive with

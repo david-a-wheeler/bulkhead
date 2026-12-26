@@ -24,7 +24,6 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/config.sh"
 . "$SCRIPT_DIR/common.sh"
-. "$SCRIPT_DIR/host-models.sh"
 . "$SCRIPT_DIR/host-install.sh"
 
 macos_only "install-models.sh"

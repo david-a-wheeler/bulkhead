@@ -956,6 +956,7 @@ def cmd_add(args: argparse.Namespace) -> int:
         die("--ttl is for a specialist; a generalist stays loaded.")
 
     ctx_holder = {"ctx": None}
+    seen_paths: set[str] = set()
 
     def resolve(given: str, subdir: str, require_hf: bool) -> dict[str, Any]:
         size = 0
@@ -1008,6 +1009,9 @@ def cmd_add(args: argparse.Namespace) -> int:
                 die("another model already uses %s, in a different version; to get the "
                     "newer one, run ./manage-models.sh update %s" % (relpath, relpath))
             url, license = listed.get("url"), listed.get("license")
+        if relpath in seen_paths:
+            die("the URLs name %s twice (or two files with that name)." % relpath)
+        seen_paths.add(relpath)
         return {"given": given, "url": url, "sha256": sha, "license": license,
                 "path": relpath, "size": size}
 

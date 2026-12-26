@@ -21,7 +21,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/config.sh"
 . "$SCRIPT_DIR/common.sh"
 . "$SCRIPT_DIR/host-backend.sh"
-. "$SCRIPT_DIR/host-models.sh"
 . "$SCRIPT_DIR/host-install.sh"
 
 # This script is macOS-only for now. Real incident: this got run on an

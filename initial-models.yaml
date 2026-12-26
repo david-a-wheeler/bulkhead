@@ -1,82 +1,62 @@
-# initial-models.yaml: the models a new host starts with, in
-# llama-swap's own config format (its "models:" section; see
-# https://github.com/mostlygeek/llama-swap/blob/main/docs/config.example.yaml).
-# It's used only at the start: when a host has no models.local.yaml,
-# ./manage-models.sh init copies this file there, and from then on
-# models.local.yaml (gitignored) is that host's whole list. Changing
-# this file changes no host's models. ./manage-models.sh changes the
-# list (add, remove, default, update), or you can edit it by hand;
-# ./manage-models.sh check then checks the rules below, and
+# initial-models.yaml: the models a new host starts with. When a host has
+# no models.local.yaml, ./manage-models.sh init copies this file there,
+# and from then on models.local.yaml (gitignored) is that host's whole
+# list; changing this file changes no host's models. ./manage-models.sh
+# changes the list (add, remove, default, update, sync, outdated, prune),
+# or you can edit it by hand, then ./manage-models.sh check checks it and
 # ./install-models.sh has the engine serve the result.
 #
-# install-models.sh puts its own settings in front of the list,
-# including the API key, so the list never holds a secret, and may have
-# only the "models:" section. Indent each model's name by two spaces,
-# alone on its line, and its settings by four.
+# The list is llama-swap's "models:" section plus a few fields of our own
+# (files, generated, notes) that llama-swap ignores and never serves, so
+# the list holds no secret (install-models.sh puts the API key in front)
+# and nothing here leaves the host. Each model:
+#   cmd        starts with ${llama-server} (a generalist, which can chat)
+#              or ${sd-server} (a specialist, which makes images); the
+#              macros hold the flags every model needs (listening only on
+#              127.0.0.1, on its role's port, no prompt cache), so don't
+#              add --host/--port/--cors-origins/--api-key after
+#              ${llama-server}, or -l/--listen-ip/--listen-port after
+#              ${sd-server}, and don't give a model its own macros:
+#                ${llama-server}      llama-server and those flags
+#                ${sd-server}         the same for a specialist
+#                ${models-dir}        MODELS_DIR
+#                ${proxy}             where llama-swap reaches a generalist
+#                ${specialist-proxy}  the same for a specialist
+#   proxy      ${proxy} for a generalist, ${specialist-proxy} for a
+#              specialist
+#   capabilities
+#              a generalist's context must match its --ctx-size; a
+#              specialist needs out: [image] (which keeps it out of pi's
+#              list) and a ttl of at most 3600 seconds
+#   metadata   max_tokens (the most one reply may use; infer-models reads
+#              it and context from the engine, for pi); one generalist has
+#              default: true (compart pi's default; ./manage-models.sh
+#              default NAME changes it)
+#   filters    llama-swap's sampling defaults and variants (below)
+#   files      the files its cmd downloads, as {path, sha256, license,
+#              url} entries; ./manage-models.sh sync fetches each that's
+#              missing or whose SHA-256 changed. A file two models share
+#              is listed in both, the same way. For a GGUF split into
+#              parts, the cmd names only the first but lists every part.
+#   generated  .jinja chat templates this host writes rather than
+#              downloads (./extract-chat-template.py)
+#   notes      prose about the model (why a flag, what a variant does).
+#              It's a field, not a comment, because ./manage-models.sh
+#              rewrites the file and removes comments.
 #
-# Each model lists the files its cmd uses, one per line, as a comment
-# right after its name, so llama-swap never sees it:
-#   # file: PATH SHA256 LICENSE URL
-# PATH is where it goes in MODELS_DIR (the URL's file name, maybe in one
-# subdirectory), SHA256 the publisher's SHA-256, which pins the file,
-# and URL where to download it. ./manage-models.sh sync downloads each
-# file that's missing or whose SHA-256 changed. A file two models share
-# is listed in both, the same way.
-#
-# A file a script in this repo generates on the host, rather than a
-# download (a .jinja chat template, written by extract-chat-template.py
-# next to its source GGUF), is listed in the same place instead, as
-# "# generated: PATH": manage-models.sh never downloads it, so it names
-# no SHA-256 or URL, and PATH is a .jinja file in MODELS_DIR or one
-# subdirectory. Either way, each model lists exactly the files its cmd
-# uses, one per line. For a GGUF split into parts (NAME-00001-of-00004.gguf,
-# and so on), the cmd names only the first part, but uses them all
-# (llama-server loads the rest from beside it), so list every part.
-#
-# Each model has a role, which follows from its cmd. A generalist (a
-# ${llama-server} model) can chat; one usually stays loaded, for up to a
-# day without requests. A specialist (an ${sd-server} model) makes
-# images; it loads beside the generalist only when needed, and unloads
-# soon after. At most one of each runs at a time: requesting another
-# generalist swaps out the current one, and likewise for specialists.
-#
-# The macros hold the flags every model needs (listening only on
-# 127.0.0.1, on its role's port, the only ones the sandbox allows, with
-# no prompt cache):
-#   ${llama-server}      llama-server and those flags; start a
-#                        generalist's cmd with it, and don't add --host,
-#                        --port, --cors-origins, or --api-key after it
-#   ${sd-server}         the same for a specialist's sd-server; don't add
-#                        -l, --listen-ip, or --listen-port after it
-#   ${models-dir}        MODELS_DIR
-#   ${proxy}             where llama-swap reaches a generalist; each one
-#                        needs "proxy: ${proxy}"
-#   ${specialist-proxy}  the same for a specialist; each one needs
-#                        "proxy: ${specialist-proxy}"
-# Don't give a model its own "macros:" (they'd override these).
-# manage-models.sh and install-models.sh check these rules, and
-# install-models.sh checks that llama-swap accepts the result.
-#
-# Each text model also needs capabilities.context (its context window,
-# which must match --ctx-size) and metadata.max_tokens (the most tokens
-# one reply may use); infer-models reads both from the engine, for pi.
-# A specialist instead needs capabilities.out: [image], which keeps it
-# out of pi's list, and a ttl (seconds without a request before it
-# unloads) of at most 3600.
-# One generalist has metadata.default: true; it's compart pi's default
-# (./manage-models.sh default NAME changes it).
+# manage-models.sh check enforces these rules, and install-models.sh
+# checks that llama-swap accepts the result.
 #
 # Sampling: llama-server uses the sampling settings a GGUF file
-# recommends (its general.sampling.* metadata) when it has them. Our
-# defaults below come from each model card. llama-swap's filters add
-# them to each request: setParams for the model and all its variants,
-# then setParamsByID for one name. A key ending in "?" is a default,
-# set only when the request doesn't have it yet (from the client or an
-# earlier filter), so a client can still choose its own. A key is a
-# path into the request's JSON (e.g., chat_template_kwargs.NAME sets one
-# template argument and keeps the rest), and a variant (below) may set
-# any of them, not just the reasoning effort (e.g., qwen3.8-27b's :pp1
-# and :nopreserve).
+# recommends (its general.sampling.* metadata) when it has them. The
+# defaults below come from each model card. llama-swap's filters add them
+# to each request: setParams for the model and all its variants, then
+# setParamsByID for one name. A key ending in "?" is a default, set only
+# when the request doesn't have it yet (from the client or an earlier
+# filter), so a client can still choose its own. A key is a path into the
+# request's JSON (e.g., chat_template_kwargs.NAME sets one template
+# argument and keeps the rest), and a variant (below) may set any of them,
+# not just the reasoning effort.
 #
 # Reasoning effort: each harness has its own effort control, and their
 # levels rarely match a model's (e.g., Qwen4's template fails on
@@ -92,46 +72,87 @@
 # first, NAME:off sets its sampling without "?".
 models:
   qwen3.8-27b:
-    # file: qwen3.8-27b/mmproj-F16.gguf cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e apache-2.0 https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-F16.gguf
-    # file: qwen3.8-27b/mtp-Qwen3.8-27B-Q4_0.gguf 50d9ce5a6da381bbcfb31061cf73df94a90e6faf8efeddee379a9cb8f1501c6e apache-2.0 https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/MTP/mtp-Qwen3.8-27B-Q4_0.gguf
-    # file: Qwen3.8-27B-Q8_0.gguf a680f44a06920e5d689774823782006aa3acc8db95750323373b24139b67e348 apache-2.0 https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q8_0.gguf
     name: "Qwen3.8-27B Q8_0"
-    # --reasoning-budget caps thinking at 32768 tokens, then makes the
-    # model answer, unless a request sets its own budget
-    # (thinking_budget_tokens). Without it, thinking may run until
-    # max_tokens, leaving no answer at all. Qwen evaluated its coding
-    # with up to 32768 tokens per turn, and the chat template's default
-    # effort is "xhigh" (it takes low, medium, and xhigh), so a smaller
-    # cap would cut it off mid-plan. When the budget runs out,
-    # llama-server inserts --reasoning-budget-message (the sentence Qwen
-    # suggests for this) before ending the thinking, so the model answers
-    # from what it's worked out instead of stopping mid-thought.
-    # --mmproj loads its vision projector (about 0.9 GB), so it can read
-    # images; capabilities.in says so, so pi sends them. Many models'
-    # projector files share this name, so it's in its own directory.
-    # --spec-draft-model with --spec-type draft-mtp enables speculative
-    # decoding with the model's own trained MTP module (the repo's
-    # mtp-Qwen3.8-27B-Q4_0.gguf): it drafts a few tokens that the main
-    # model verifies in one pass, speeding token generation, which is
-    # where long thinking spends its time. The cost is ~1.3 GB of module
-    # weights plus a small draft KV cache (~4 KiB/token), fine on this
-    # 128 GB Mac. If a llama.cpp upgrade changes the flags, or acceptance
-    # turns out poor, drop them. --spec-draft-n-max 4 drafts one more
-    # token than the default 3 (acceptance was 59%, with a mean of 2.78
-    # of 3). Speculative decoding never changes the output, only its
-    # speed. ngram-mod also drafts by copying: when the last 24 tokens
-    # match earlier text in the context, it proposes what followed them
-    # there, which often hits when the model rewrites code it's already
-    # seen. One report found MTP plus ngram-mod at 4 about 25-30% faster
-    # on agent work than MTP alone. My first try (2026-10-31: acceptance
-    # 28-47%, generation 12.5-13.8 tokens/s at 40-49K tokens of context)
-    # doesn't count: the Mac was on battery, probably in Low Power Mode.
-    # Measure again on AC power before keeping or dropping it.
-    # --ubatch-size 2048 (default 512) processes prompts in bigger
-    # chunks, which I expect speeds up prefill on Metal, at the cost of a
-    # bigger compute buffer.
-    # --image-min-tokens 1024 is what llama-server suggests for Qwen-VL
-    # models' accuracy on images; small images then cost more tokens.
+    notes: |
+      --reasoning-budget caps thinking at 32768 tokens, then makes the
+      model answer, unless a request sets its own budget
+      (thinking_budget_tokens). Without it, thinking may run until
+      max_tokens, leaving no answer at all. Qwen evaluated its coding
+      with up to 32768 tokens per turn, and the chat template's default
+      effort is "xhigh" (it takes low, medium, and xhigh), so a smaller
+      cap would cut it off mid-plan. When the budget runs out,
+      llama-server inserts --reasoning-budget-message (the sentence Qwen
+      suggests for this) before ending the thinking, so the model answers
+      from what it's worked out instead of stopping mid-thought.
+
+      --mmproj loads its vision projector (about 0.9 GB), so it can read
+      images; capabilities.in says so, so pi sends them. Many models'
+      projector files share this name, so it's in its own directory.
+
+      --spec-draft-model with --spec-type draft-mtp enables speculative
+      decoding with the model's own trained MTP module (the repo's
+      mtp-Qwen3.8-27B-Q4_0.gguf): it drafts a few tokens that the main
+      model verifies in one pass, speeding token generation, which is
+      where long thinking spends its time. The cost is ~1.3 GB of module
+      weights plus a small draft KV cache (~4 KiB/token), fine on this
+      128 GB Mac. If a llama.cpp upgrade changes the flags, or acceptance
+      turns out poor, drop them. --spec-draft-n-max 4 drafts one more
+      token than the default 3 (acceptance was 59%, with a mean of 2.78
+      of 3). Speculative decoding never changes the output, only its
+      speed. ngram-mod also drafts by copying: when the last 24 tokens
+      match earlier text in the context, it proposes what followed them
+      there, which often hits when the model rewrites code it's already
+      seen. One report found MTP plus ngram-mod at 4 about 25-30% faster
+      on agent work than MTP alone. My first try (2026-10-31: acceptance
+      28-47%, generation 12.5-13.8 tokens/s at 40-49K tokens of context)
+      doesn't count: the Mac was on battery, probably in Low Power Mode.
+      Measure again on AC power before keeping or dropping it.
+
+      --ubatch-size 2048 (default 512) processes prompts in bigger
+      chunks, which I expect speeds up prefill on Metal, at the cost of a
+      bigger compute buffer.
+
+      --image-min-tokens 1024 is what llama-server suggests for Qwen-VL
+      models' accuracy on images; small images then cost more tokens.
+
+      metadata.max_tokens: the card recommends up to 131072 for the final
+      response on agentic tasks; we use 65536, to limit rambles and
+      loops. Thinking and the answer share this ceiling, so it also
+      bounds how large a request's thinking budget may be: 32768 of
+      thinking still leaves 32768 for the answer.
+
+      filters, from the model card (unsloth/Qwen3.8-27B-GGUF). Its GGUF
+      files set only temperature, top_p, and top_k, so llama-server would
+      otherwise use its own min_p of 0.05. presence_penalty is left at
+      the card's thinking-mode value of 0 by default (see :pp1 below): it
+      subtracts a flat amount from the logit of each token that appears
+      in a recent window (once, unlike frequency_penalty, which scales
+      with the count). In llama.cpp that window is just the last 64
+      tokens (its repeat_last_n, which bounds repeat_penalty too),
+      starting with the prompt's end, not the whole context. So it doesn't
+      tax an identifier because the conversation used it earlier; it taxes
+      tokens repeated at short range, which code does constantly (newlines,
+      indentation, brackets, a name used twice in a line). The card offers
+      0-2 to suppress endless repetition, a real agentic failure mode, and
+      warns that higher values can cause language mixing and a slight
+      quality drop.
+
+      Variants (:off, :pp1, :nopreserve): :off is the card's "instruct (or
+      non-thinking) mode", whose sampling differs only in temperature,
+      top_p, and presence_penalty. :pp1 sets presence_penalty to 1.0, a
+      compromise: enough to discourage repeating itself, but below the 1.5
+      the card uses without thinking, to limit its effect on code. When
+      the model is confident, a penalty of 1 rarely changes its choice; it
+      mostly tips close calls. A loop that repeats whole paragraphs is
+      longer than the 64-token window, though, so the penalty sees only
+      part of it; that's why it's an experiment. :nopreserve keeps
+      thinking only from the last user message on (so still within the
+      current run of tool calls), dropping it from earlier turns.
+      llama-server keeps all of it by default and pi sends all of it back,
+      so a long session accumulates every earlier thinking block, loops
+      included, and the model may imitate what it sees there.
+      preserve_reasoning is llama-server's generic name; it sets the
+      template's own argument (preserve_thinking for Qwen).
     cmd: ${llama-server} --model ${models-dir}/Qwen3.8-27B-Q8_0.gguf --mmproj ${models-dir}/qwen3.8-27b/mmproj-F16.gguf --spec-draft-model ${models-dir}/qwen3.8-27b/mtp-Qwen3.8-27B-Q4_0.gguf --spec-type ngram-mod,draft-mtp --spec-draft-n-max 4 --ctx-size 262144 --ubatch-size 2048 --image-min-tokens 1024 --reasoning-budget 32768 --reasoning-budget-message "Considering the limited time by the user, I have to give the solution based on the thinking directly now."
     proxy: ${proxy}
     capabilities:
@@ -139,35 +160,14 @@ models:
       out: [text]
       context: 262144
     metadata:
-      # The card recommends up to 131072 for the final response on
-      # agentic tasks; we use 65536, to limit rambles and loops. Thinking
-      # and the answer share this ceiling, so it also bounds how large a
-      # request's thinking budget may be: 32768 of thinking still leaves
-      # 32768 for the answer.
       max_tokens: 65536
       default: true
     filters:
-      # From the model card (unsloth/Qwen3.8-27B-GGUF). Its GGUF files
-      # set only temperature, top_p, and top_k, so llama-server would
-      # otherwise use its own min_p of 0.05.
       setParams:
         temperature?: 1.0
         top_p?: 0.95
         top_k?: 20
         min_p?: 0
-        # presence_penalty, left at the card's thinking-mode value of 0
-        # by default (see :pp1 below): it subtracts a flat amount from
-        # the logit of each token that appears in a recent window (once,
-        # unlike frequency_penalty, which scales with the count). In
-        # llama.cpp that window is just the last 64 tokens (its
-        # repeat_last_n, which bounds repeat_penalty too), starting with
-        # the prompt's end, not the whole context. So it doesn't tax an
-        # identifier because the conversation used it earlier; it taxes
-        # tokens repeated at short range, which code does constantly
-        # (newlines, indentation, brackets, a name used twice in a
-        # line). The card offers 0-2 to suppress endless repetition, a
-        # real agentic failure mode, and warns that higher values can
-        # cause language mixing and a slight quality drop.
         presence_penalty?: 0
         repeat_penalty?: 1.0
       setParamsByID:
@@ -175,57 +175,62 @@ models:
           reasoning_effort: low
         "${MODEL_ID}:medium":
           reasoning_effort: medium
-        # Without thinking: the card's "instruct (or non-thinking) mode",
-        # whose sampling differs only in these three.
         "${MODEL_ID}:off":
           reasoning_effort: none
           temperature: 0.7
           top_p: 0.8
           presence_penalty: 1.5
-        # Two experiments against thinking loops (e.g., "let me
-        # reconsider" again and again); compare each with the plain name
-        # on the same task before making either a default.
-        # :pp1 sets presence_penalty to 1.0, a compromise: enough to
-        # discourage repeating itself, but below the 1.5 the card uses
-        # without thinking, to limit its effect on code (see above).
-        # When the model is confident, a penalty of 1 rarely changes its
-        # choice; it mostly tips close calls. A loop that repeats whole
-        # paragraphs is longer than the 64-token window, though, so the
-        # penalty sees only part of it; that's why it's an experiment.
         "${MODEL_ID}:pp1":
           presence_penalty: 1.0
-        # :nopreserve keeps thinking only from the last user message on
-        # (so still within the current run of tool calls), dropping it
-        # from earlier turns. llama-server keeps all of it by default
-        # and pi sends all of it back, so a long session accumulates
-        # every earlier thinking block, loops included, and the model
-        # may imitate what it sees there. preserve_reasoning is
-        # llama-server's generic name; it sets the template's own
-        # argument (preserve_thinking for Qwen).
         "${MODEL_ID}:nopreserve":
           chat_template_kwargs.preserve_reasoning: false
+    files:
+      - path: Qwen3.8-27B-Q8_0.gguf
+        sha256: a680f44a06920e5d689774823782006aa3acc8db95750323373b24139b67e348
+        license: apache-2.0
+        url: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q8_0.gguf
+      - path: qwen3.8-27b/mmproj-F16.gguf
+        sha256: cbb841a9ee0636b2ec172f5bb8df2ea8dfeb01e90fe7c6126581d662a0b4e43e
+        license: apache-2.0
+        url: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/mmproj-F16.gguf
+      - path: qwen3.8-27b/mtp-Qwen3.8-27B-Q4_0.gguf
+        sha256: 50d9ce5a6da381bbcfb31061cf73df94a90e6faf8efeddee379a9cb8f1501c6e
+        license: apache-2.0
+        url: https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/main/MTP/mtp-Qwen3.8-27B-Q4_0.gguf
   flux2-klein-4b:
-    # file: flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf 0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28 apache-2.0 https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf
-    # file: flux2-klein-4b/Qwen3-4B-Q8_0.gguf eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d apache-2.0 https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
-    # file: flux2-klein-4b/diffusion_pytorch_model.safetensors ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04 apache-2.0 https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/main/vae/diffusion_pytorch_model.safetensors
     name: "FLUX.2-klein 4B Q8_0 (images)"
-    # For /v1/images/generations and /sdapi/v1/txt2img. --cfg-scale 1.0
-    # --steps 4 are what stable-diffusion.cpp's docs/flux2.md uses for it.
-    # sd-server has no /health, llama-swap's default checkEndpoint. It
-    # loads the model before it listens, so /v1/models answers only once
-    # the model is ready.
+    notes: |
+      For /v1/images/generations and /sdapi/v1/txt2img. --cfg-scale 1.0
+      and --steps 4 are what stable-diffusion.cpp's docs/flux2.md uses
+      for it. sd-server has no /health (llama-swap's default
+      checkEndpoint), so checkEndpoint is /v1/models: it loads the model
+      before it listens, so /v1/models answers only once the model is
+      ready.
+
+      ttl: unload after 10 minutes without a request, long enough to look
+      at an image and ask for another, and it frees its memory (and closes
+      its unauthenticated port) soon after.
     cmd: ${sd-server} --diffusion-model ${models-dir}/flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf --vae ${models-dir}/flux2-klein-4b/diffusion_pytorch_model.safetensors --llm ${models-dir}/flux2-klein-4b/Qwen3-4B-Q8_0.gguf --cfg-scale 1.0 --steps 4
     proxy: ${specialist-proxy}
-    # Unload after 10 minutes without a request: long enough to look at an
-    # image and ask for another, and it frees its memory (and closes its
-    # unauthenticated port) soon after.
     ttl: 600
     checkEndpoint: /v1/models
     capabilities:
       in: [text]
       out: [image]
+    files:
+      - path: flux2-klein-4b/flux-2-klein-4b-Q8_0.gguf
+        sha256: 0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28
+        license: apache-2.0
+        url: https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf
+      - path: flux2-klein-4b/Qwen3-4B-Q8_0.gguf
+        sha256: eed555233267a33c7e8ee31682762cc7751b3f6d224039086e0e846f05fffa5d
+        license: apache-2.0
+        url: https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q8_0.gguf
+      - path: flux2-klein-4b/diffusion_pytorch_model.safetensors
+        sha256: ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04
+        license: apache-2.0
+        url: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B/resolve/main/vae/diffusion_pytorch_model.safetensors
   qwen3-0.6b:
-    # file: Qwen3-0.6B-Q4_0.gguf da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4 apache-2.0 https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_0.gguf
     name: "Qwen3-0.6B Q4_0 (tests)"
     cmd: ${llama-server} --model ${models-dir}/Qwen3-0.6B-Q4_0.gguf --ctx-size 32768
     proxy: ${proxy}
@@ -234,9 +239,13 @@ models:
     metadata:
       max_tokens: 4096
     filters:
-      # From the model card (Qwen/Qwen3-0.6B), for thinking mode.
       setParams:
         temperature?: 0.6
         top_p?: 0.95
         top_k?: 20
         min_p?: 0
+    files:
+      - path: Qwen3-0.6B-Q4_0.gguf
+        sha256: da2572f16c06133561ce56accaa822216f2391ef4d37fba427801cd6736417d4
+        license: apache-2.0
+        url: https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_0.gguf
