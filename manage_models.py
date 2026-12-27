@@ -28,6 +28,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from typing import Any, Callable, NoReturn
@@ -752,10 +753,135 @@ def model_disk_bytes(m: Any, models_dir: str) -> int | None:
     return total if found else None
 
 
+def _gguf_parse_kv(buf: bytes) -> dict:
+    """The metadata key/value pairs of a GGUF v3 header, parsed from buf,
+    which must start at the file's magic. Parsing stops at the first
+    tokenizer.* key, since everything the RAM estimate needs sits before it.
+    Returns {} for anything it can't read."""
+    if len(buf) < 24 or buf[:4] != b"GGUF":
+        return {}
+    if struct.unpack("<I", buf[4:8])[0] != 3:
+        return {}
+    n_kv = struct.unpack("<Q", buf[16:24])[0]
+    SC = {0: ("<B", 1), 1: ("<b", 1), 2: ("<H", 2), 3: ("<h", 2), 4: ("<I", 4),
+          5: ("<i", 4), 6: ("<f", 4), 10: ("<Q", 8), 11: ("<q", 8), 12: ("<d", 8)}
+
+    def elem(o, t):
+        if t == 8:
+            n = struct.unpack("<Q", buf[o:o + 8])[0]
+            return buf[o + 8:o + 8 + n].decode("utf-8", "replace"), o + 8 + n
+        if t == 7:
+            return bool(buf[o]), o + 1
+        if t in SC:
+            fmt, sz = SC[t]
+            return struct.unpack(fmt, buf[o:o + sz])[0], o + sz
+        raise ValueError("element type %d" % t)
+
+    def val(o):
+        t = struct.unpack("<I", buf[o:o + 4])[0]
+        o += 4
+        if t == 9:
+            et = struct.unpack("<I", buf[o:o + 4])[0]
+            n = struct.unpack("<Q", buf[o + 4:o + 12])[0]
+            o += 12
+            if n > 4096:
+                raise ValueError("array too long")
+            items = []
+            for _ in range(n):
+                v, o = elem(o, et)
+                items.append(v)
+            return items, o
+        return elem(o, t)
+
+    out = {}
+    o = 24
+    for _ in range(n_kv):
+        try:
+            n = struct.unpack("<Q", buf[o:o + 8])[0]
+            k = buf[o + 8:o + 8 + n].decode("utf-8", "replace")
+            o += 8 + n
+            if k.startswith("tokenizer."):
+                break
+            v, o = val(o)
+            out[k] = v
+        except (struct.error, ValueError, IndexError):
+            break
+    return out
+
+
+def gguf_kv_cache_params(path: str):
+    """(n_layers, n_kv_heads, key_len, val_len) from a GGUF's header, or
+    None when it can't be read or lacks those keys. Only the header is read,
+    so this stays cheap even for a multi-gigabyte file."""
+    try:
+        with open(path, "rb") as f:
+            meta = _gguf_parse_kv(f.read(1 << 20))
+    except OSError:
+        return None
+    arch = meta.get("general.architecture")
+    if not isinstance(arch, str):
+        return None
+
+    def num(suffix):
+        v = meta.get(arch + suffix)
+        if isinstance(v, list):
+            v = v[0] if v else None
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    n_layers = num(".block_count")
+    n_kv = num(".attention.head_count_kv")
+    if n_kv is None:
+        n_kv = num(".attention.head_count")
+    key_len = num(".attention.key_length")
+    val_len = num(".attention.value_length")
+    if not n_layers or not n_kv or not key_len:
+        return None
+    return n_layers, n_kv, key_len, (val_len or key_len)
+
+
+def kv_cache_bytes(params, ctx: int, dtype_bytes: int = 2) -> int:
+    """A KV-cache estimate in bytes. llama.cpp gives every layer the whole
+    context (it doesn't shrink the sliding-window layers' caches), so this
+    is n_layers * ctx * n_kv_heads * (key_len + val_len) * dtype_bytes, K
+    and V together at dtype_bytes each (2, F16, unless --cache-type-k/v says
+    otherwise)."""
+    n_layers, n_kv, key_len, val_len = params
+    return n_layers * ctx * n_kv * (key_len + val_len) * dtype_bytes
+
+
+def _main_gguf(m: Any, models_dir: str):
+    """The GGUF a model's cmd hands to --model, when it is present."""
+    mt = re.search(r"--model \$\{models-dir\}/(\S+)", (m or {}).get("cmd") or "")
+    if not mt:
+        return None
+    p = os.path.join(models_dir, mt.group(1))
+    return p if os.path.isfile(p) else None
+
+
+def ram_estimate(m: Any, models_dir: str) -> str:
+    """Rough RAM a model would use: its files on disk plus a KV-cache
+    estimate for its context, prefixed with ~ because it is an estimate.
+    "not local" when it has no files here. The KV part needs the GGUF's
+    architecture, so a header that can't be read falls back to weights
+    alone."""
+    size = model_disk_bytes(m, models_dir)
+    if size is None:
+        return "not local"
+    ctx = ((m or {}).get("capabilities") or {}).get("context")
+    kv = 0
+    if isinstance(ctx, int) and not isinstance(ctx, bool) and ctx > 0:
+        main = _main_gguf(m, models_dir)
+        if main:
+            params = gguf_kv_cache_params(main)
+            if params:
+                kv = kv_cache_bytes(params, ctx)
+    return "~" + human_size(size + kv)
+
+
 def model_summary(m: Any, models_dir: str) -> str:
     """The one-line facts list shows beside a model: its context, what it
-    reads and writes, its origin, and its size on disk (or that it isn't
-    downloaded). Each part is left out when the list doesn't say it."""
+    reads and writes, its origin, and a rough RAM estimate. Each part is
+    left out when the list doesn't say it."""
     facts = []
     ctx = fmt_ctx(((m or {}).get("capabilities") or {}).get("context"))
     if ctx:
@@ -766,8 +892,7 @@ def model_summary(m: Any, models_dir: str) -> str:
     origin = fmt_origin(m)
     if origin:
         facts.append(origin)
-    size = model_disk_bytes(m, models_dir)
-    facts.append("not downloaded" if size is None else human_size(size))
+    facts.append(ram_estimate(m, models_dir))
     return ", ".join(facts)
 
 

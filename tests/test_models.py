@@ -9,6 +9,7 @@ checker, restated for the list's real fields (files/generated/notes)
 instead of its "# file:" comments.
 """
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -371,19 +372,53 @@ class ListSummary(unittest.TestCase):
             self.assertIsNone(mm.model_disk_bytes(m, d))  # nothing on disk yet
             s = mm.model_summary(m, d)
             self.assertIn("4K ctx", s)                    # generalist's context
-            self.assertIn("not downloaded", s)
+            self.assertIn("not local", s)
             with open(os.path.join(d, "m.gguf"), "wb") as f:
                 f.write(b"x" * 2048)
             self.assertEqual(mm.model_disk_bytes(m, d), 2048)
             s = mm.model_summary(m, d)
-            self.assertIn("2.0 KiB", s)
-            self.assertNotIn("not downloaded", s)
+            # The fake file isn't a real GGUF, so the KV part can't be read
+            # and the estimate falls back to the weights alone.
+            self.assertIn("~2.0 KiB", s)
+            self.assertNotIn("not local", s)
 
     def test_summary_includes_origin(self):
         m = generalist(metadata={"company": "Alibaba", "country": "CN",
                                  "max_tokens": 4096})
         with tempfile.TemporaryDirectory() as d:
             self.assertIn("Alibaba CN", mm.model_summary(m, d))
+
+    def test_kv_cache_estimate_from_gguf(self):
+        # A minimal GGUF v3 header with the keys the estimate reads, plus a
+        # tokenizer key the parser must stop at.
+        def u32(v):
+            return struct.pack("<I", 4) + struct.pack("<I", v)
+
+        def string(v):
+            b = v.encode()
+            return struct.pack("<I", 8) + struct.pack("<Q", len(b)) + b
+
+        pairs = [
+            ("general.architecture", string("testarch")),
+            ("testarch.block_count", u32(4)),
+            ("testarch.attention.head_count_kv", u32(2)),
+            ("testarch.attention.key_length", u32(128)),
+            ("testarch.attention.value_length", u32(128)),
+            ("tokenizer.ggml.model", string("gpt2")),
+        ]
+        buf = (b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", 0)
+               + struct.pack("<Q", len(pairs)))
+        for k, v in pairs:
+            kb = k.encode()
+            buf += struct.pack("<Q", len(kb)) + kb + v
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "m.gguf")
+            with open(p, "wb") as f:
+                f.write(buf)
+            self.assertEqual(mm.gguf_kv_cache_params(p), (4, 2, 128, 128))
+            # 4 layers * 1000 ctx * 2 kv heads * (128 + 128) * 2 bytes.
+            self.assertEqual(mm.kv_cache_bytes((4, 2, 128, 128), 1000),
+                             4 * 1000 * 2 * 256 * 2)
 
 
 if __name__ == "__main__":
