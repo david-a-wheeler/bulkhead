@@ -324,5 +324,67 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(mm.load(path), d)
 
 
+class ListSummary(unittest.TestCase):
+    """The one-line facts manage-models.sh list shows beside each model."""
+
+    def test_fmt_ctx(self):
+        self.assertEqual(mm.fmt_ctx(1048576), "1M")
+        self.assertEqual(mm.fmt_ctx(1572864), "1.5M")
+        self.assertEqual(mm.fmt_ctx(262144), "256K")
+        self.assertEqual(mm.fmt_ctx(32768), "32K")
+        self.assertEqual(mm.fmt_ctx(8192), "8K")
+        self.assertIsNone(mm.fmt_ctx(None))
+        self.assertIsNone(mm.fmt_ctx(0))
+        self.assertIsNone(mm.fmt_ctx(-5))
+        self.assertIsNone(mm.fmt_ctx("big"))
+        self.assertIsNone(mm.fmt_ctx(True))
+
+    def test_fmt_modality(self):
+        self.assertEqual(
+            mm.fmt_modality({"capabilities": {"in": ["text", "image"],
+                                              "out": ["text"]}}),
+            "text+image")
+        self.assertEqual(
+            mm.fmt_modality({"capabilities": {"in": ["text"], "out": ["text"]}}),
+            "text")
+        self.assertEqual(mm.fmt_modality(specialist()), "text->image")
+        self.assertIsNone(mm.fmt_modality({"capabilities": {"context": 4096}}))
+        self.assertIsNone(mm.fmt_modality({}))
+
+    def test_fmt_origin(self):
+        self.assertEqual(
+            mm.fmt_origin({"metadata": {"company": "Mistral AI", "country": "FR"}}),
+            "Mistral AI FR")
+        self.assertEqual(mm.fmt_origin({"metadata": {"country": "US"}}), "US")
+        self.assertEqual(mm.fmt_origin({"metadata": {"company": "Meta"}}), "Meta")
+        self.assertIsNone(mm.fmt_origin({"metadata": {"max_tokens": 100}}))
+        self.assertIsNone(mm.fmt_origin({}))
+
+    def test_model_role(self):
+        self.assertEqual(mm.model_role(generalist()), "generalist")
+        self.assertEqual(mm.model_role(specialist()), "specialist")
+        self.assertEqual(mm.model_role({}), "generalist")
+
+    def test_disk_bytes_and_summary(self):
+        m = generalist(files=[file_entry(path="m.gguf")])
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(mm.model_disk_bytes(m, d))  # nothing on disk yet
+            s = mm.model_summary(m, d)
+            self.assertIn("4K ctx", s)                    # generalist's context
+            self.assertIn("not downloaded", s)
+            with open(os.path.join(d, "m.gguf"), "wb") as f:
+                f.write(b"x" * 2048)
+            self.assertEqual(mm.model_disk_bytes(m, d), 2048)
+            s = mm.model_summary(m, d)
+            self.assertIn("2.0 KiB", s)
+            self.assertNotIn("not downloaded", s)
+
+    def test_summary_includes_origin(self):
+        m = generalist(metadata={"company": "Alibaba", "country": "CN",
+                                 "max_tokens": 4096})
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("Alibaba CN", mm.model_summary(m, d))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -700,11 +700,104 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def model_role(m: Any) -> str:
+    """"generalist" or "specialist", decided by the model's cmd."""
+    return "specialist" if ((m or {}).get("cmd") or "").startswith(SD + " ") else "generalist"
+
+
+def fmt_ctx(n: Any) -> str | None:
+    """A context length as a short string: 1048576 -> "1M", 262144 -> "256K"."""
+    if not isinstance(n, int) or isinstance(n, bool) or n <= 0:
+        return None
+    if n >= 1048576:
+        m = n / 1048576
+        return "%dM" % m if m == int(m) else "%.1fM" % m
+    if n >= 1024:
+        k = n / 1024
+        return "%dK" % k if k == int(k) else "%.1fK" % k
+    return str(n)
+
+
+def fmt_modality(m: Any) -> str | None:
+    """What a model reads and writes, briefly: "text+image" or "text->image"."""
+    caps = (m or {}).get("capabilities") or {}
+    ins = caps.get("in") or []
+    outs = caps.get("out") or []
+    if not ins and not outs:
+        return None
+    reads = "+".join(ins) if ins else None
+    if "image" in outs and not (ins and "image" in ins):
+        return (reads + "->image") if reads else "image"
+    return reads
+
+
+def fmt_origin(m: Any) -> str | None:
+    """metadata.company and/or metadata.country as one string, e.g.
+    "Mistral AI FR". Neither set, or a model without them: None."""
+    meta = (m or {}).get("metadata") or {}
+    parts = [meta.get(k) for k in ("company", "country")]
+    parts = [p for p in parts if isinstance(p, str) and p.strip()]
+    return " ".join(parts) if parts else None
+
+
+def model_disk_bytes(m: Any, models_dir: str) -> int | None:
+    """The total size of a model's files that are present in MODELS_DIR, or
+    None when it has none there (e.g. an archived model never downloaded)."""
+    total, found = 0, False
+    for e in (m or {}).get("files") or []:
+        p = e.get("path") if isinstance(e, dict) else None
+        if isinstance(p, str) and os.path.isfile(os.path.join(models_dir, p)):
+            total += os.path.getsize(os.path.join(models_dir, p))
+            found = True
+    return total if found else None
+
+
+def model_summary(m: Any, models_dir: str) -> str:
+    """The one-line facts list shows beside a model: its context, what it
+    reads and writes, its origin, and its size on disk (or that it isn't
+    downloaded). Each part is left out when the list doesn't say it."""
+    facts = []
+    ctx = fmt_ctx(((m or {}).get("capabilities") or {}).get("context"))
+    if ctx:
+        facts.append(ctx + " ctx")
+    mod = fmt_modality(m)
+    if mod:
+        facts.append(mod)
+    origin = fmt_origin(m)
+    if origin:
+        facts.append(origin)
+    size = model_disk_bytes(m, models_dir)
+    facts.append("not downloaded" if size is None else human_size(size))
+    return ", ".join(facts)
+
+
 def cmd_list(args: argparse.Namespace) -> int:
     data = ensure_list()
     d = default_name(data)
-    for name, role in roles(data):
-        print("%s %s%s" % (name, role, " (default)" if name == d else ""))
+    mdir = models_dir()
+
+    def rows(models: Any, default: str | None) -> list[tuple[str, str]]:
+        out = []
+        for name, m in (models or {}).items():
+            label = name + " " + model_role(m) + (" (default)" if name == default else "")
+            out.append((label, model_summary(m, mdir)))
+        return out
+
+    def show(rs: list[tuple[str, str]], header: str | None = None) -> None:
+        if header:
+            print(header)
+        for label, summary in rs:
+            print(label + "  " + summary)
+
+    if getattr(args, "all", False):
+        show(rows(data.get("models"), d), "Active:")
+        if data.get("archive"):
+            print()
+            show(rows(data["archive"], None), "Archived:")
+    elif getattr(args, "archived", False):
+        show(rows(data.get("archive"), None), "Archived:")
+    else:
+        show(rows(data.get("models"), d))
     return 0
 
 
@@ -1156,7 +1249,12 @@ def main() -> NoReturn:
     sub = ap.add_subparsers(dest="command", required=True)
 
     sub.add_parser("check", help="check the list's rules").set_defaults(func=cmd_check)
-    sub.add_parser("list", help="list each model and its role").set_defaults(func=cmd_list)
+    lp = sub.add_parser("list", help="list each model, its role, and key facts")
+    lp.add_argument("--archived", action="store_true",
+                    help="list the archived models instead of the active ones")
+    lp.add_argument("--all", action="store_true",
+                    help="list the active and the archived models")
+    lp.set_defaults(func=cmd_list)
     sub.add_parser("init", help=argparse.SUPPRESS).set_defaults(func=cmd_init)
     sub.add_parser("sync", help="download the list's missing files").set_defaults(func=cmd_sync)
     sub.add_parser("files", help=argparse.SUPPRESS).set_defaults(func=cmd_files)

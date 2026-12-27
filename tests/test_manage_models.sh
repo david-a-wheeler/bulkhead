@@ -164,9 +164,23 @@ grep -qx "g.gguf $(sha "$F/g.gguf") apache-2.0 $HF/o/g/resolve/main/g.gguf" "$wo
 mm "$T" default || { cat "$work/out" >&2; failed "default after add --default"; }
 [ "$(cat "$work/out")" = g2 ] || failed "default after add --default printed $(cat "$work/out"), not g2"
 mm "$T" check || { cat "$work/out" >&2; failed "the list's rules refused what was added"; }
-got="$(mm "$T" list; tr '\n' ',' < "$work/out")"
-[ "$got" = "i1 generalist,g1 generalist,s1 specialist,g2 generalist (default)," ] ||
-  failed "list printed '$got'"
+# list shows each model, its role, the default marker, and a summary
+# (context, modality, origin, size on disk). Match the shape with grep
+# instead of one exact string, so the summary's wording and width can
+# change without breaking this; tests/test_models.py checks the summary's
+# content directly.
+mm "$T" list || { cat "$work/out" >&2; failed "list"; }
+list_line() {  # $1: a regex that a line of list must match
+  grep -Eq "$1" "$work/out" ||
+    failed "list has no line like '$1'; it printed: $(tr '\n' ';' < "$work/out")"
+}
+list_line "^i1 generalist +.+"
+list_line "^g1 generalist +.+"
+list_line "^s1 specialist +.+"
+list_line "^g2 generalist \(default\) +.+"
+if grep -q "not downloaded" "$work/out"; then
+  failed "list called a downloaded model 'not downloaded': $(tr '\n' ';' < "$work/out")"
+fi
 mm "$T" default i1 || { cat "$work/out" >&2; failed "default i1"; }
 [ "$(mm "$T" default; cat "$work/out")" = i1 ] || failed "default i1 didn't make i1 the only default"
 
