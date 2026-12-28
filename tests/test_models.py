@@ -9,7 +9,6 @@ checker, restated for the list's real fields (files/generated/notes)
 instead of its "# file:" comments.
 """
 import os
-import struct
 import subprocess
 import sys
 import tempfile
@@ -381,99 +380,6 @@ class ListSummary(unittest.TestCase):
         self.assertNotIn("~27 GiB", s)                    # only the total shows
         # No ram: field, so the summary says nothing about RAM.
         self.assertNotIn("~", mm.model_summary(generalist()))
-
-    @staticmethod
-    def gguf_header(extra=()):
-        """A minimal GGUF v3 header with the keys the RAM estimate reads,
-        plus a tokenizer key the parser must stop at. extra holds more
-        (key, value bytes) pairs, which land before the tokenizer key."""
-        def u32(v):
-            return struct.pack("<I", 4) + struct.pack("<I", v)
-
-        def string(v):
-            b = v.encode()
-            return struct.pack("<I", 8) + struct.pack("<Q", len(b)) + b
-
-        pairs = [
-            ("general.architecture", string("testarch")),
-            ("testarch.block_count", u32(4)),
-            ("testarch.attention.head_count_kv", u32(2)),
-            ("testarch.attention.key_length", u32(128)),
-            ("testarch.attention.value_length", u32(128)),
-        ] + list(extra) + [
-            ("tokenizer.ggml.model", string("gpt2")),
-        ]
-        buf = (b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", 0)
-               + struct.pack("<Q", len(pairs)))
-        for k, v in pairs:
-            kb = k.encode()
-            buf += struct.pack("<Q", len(kb)) + kb + v
-        return buf
-
-    def test_ram_fields(self):
-        # generalist()'s cmd loads m.gguf with --ctx-size 4096; the file
-        # is a real GGUF header padded to exactly 10 MiB.
-        buf = self.gguf_header()
-        m = generalist()
-        with tempfile.TemporaryDirectory() as d:
-            with open(os.path.join(d, "m.gguf"), "wb") as f:
-                f.write(buf + b"\0" * (10 * 1024 * 1024 - len(buf)))
-            ram = mm.ram_fields(m, d)
-            # KV: 4 layers x 2 kv heads x (128+128) dims x 4096 tokens x 2
-            # bytes, which is 16 MiB, on top of the 10 MiB of weights.
-            self.assertEqual(ram["total"],
-                             "~" + mm.human_size(10 * 1024 * 1024 + 16 * 1024 * 1024))
-            self.assertIn("4 layers x 2 kv heads x 256 dims x 4096 tokens"
-                          " x 2 bytes", ram["kv"])
-            self.assertIn("(1 model file cmd loads)", ram["base"])
-        # Not synced: no files here, so no estimate.
-        self.assertIsNone(mm.ram_fields(m, tempfile.mkdtemp()))
-
-    def test_ram_fields_hybrid_layers(self):
-        # A hybrid model keeps a fixed-size state in its recurrent layers,
-        # so only the layers that keep a per-token cache count. With
-        # full_attention_interval = 2 and 4 layers, llama.cpp's rule
-        # ((i + 1) % interval != 0 is recurrent) makes layers 2 and 4 the
-        # full-attention ones: half the KV of the plain test above.
-        m = generalist()
-        interval = struct.pack("<I", 4) + struct.pack("<I", 2)
-        with tempfile.TemporaryDirectory() as d:
-            with open(os.path.join(d, "m.gguf"), "wb") as f:
-                f.write(self.gguf_header(
-                    extra=[("testarch.full_attention_interval", interval)]))
-            ram = mm.ram_fields(m, d)
-            self.assertIn("2 of 4 layers x 2 kv heads x 256 dims x 4096"
-                          " tokens x 2 bytes", ram["kv"])
-        # The header can also name the layers outright; there, layers 2
-        # and 4 are recurrent and 1 and 3 keep the cache, same size.
-        rec = (struct.pack("<I", 9) + struct.pack("<I", 7)
-               + struct.pack("<Q", 4) + bytes([1, 0, 1, 0]))
-        with tempfile.TemporaryDirectory() as d:
-            with open(os.path.join(d, "m.gguf"), "wb") as f:
-                f.write(self.gguf_header(
-                    extra=[("testarch.attention.recurrent_layers", rec)]))
-            ram = mm.ram_fields(m, d)
-            self.assertIn("2 of 4 layers", ram["kv"])
-
-    def test_ram_fields_split_and_no_ctx(self):
-        # A split GGUF's parts all count toward the base, and a cmd with
-        # no --ctx-size gets no KV part.
-        m = generalist(cmd="${llama-server} --model ${models-dir}/d/m-00001-of-00002.gguf")
-        with tempfile.TemporaryDirectory() as d:
-            os.mkdir(os.path.join(d, "d"))
-            for k in (1, 2):
-                with open(os.path.join(d, "d", "m-%05d-of-00002.gguf" % k), "wb") as f:
-                    f.write(b"x" * 1024)
-            ram = mm.ram_fields(m, d)
-            self.assertEqual(ram["base"], "~2.0 KiB (2 model files cmd loads)")
-            self.assertEqual(ram["kv"], "none (cmd sets no --ctx-size)")
-            self.assertEqual(ram["total"], "~2.0 KiB")
-
-    def test_cache_dtype_bytes(self):
-        self.assertEqual(mm.cache_dtype_bytes(""), 2)
-        self.assertEqual(mm.cache_dtype_bytes("--cache-type-k q8_0"), 1)
-        self.assertEqual(mm.cache_dtype_bytes("--cache-type-k f16"), 2)
-        self.assertEqual(mm.cache_dtype_bytes("--cache-type-k q4_0"), 2)  # unknown: F16's size
 
     def test_summary_includes_origin(self):
         m = generalist(metadata={"company": "Alibaba", "country": "CN",

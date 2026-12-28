@@ -148,6 +148,13 @@ in Compart, to `compart/ci.sh`'s `SCRIPTS`).
   they can be linted and tested on their own.
 - Don't commit the gitignored per-machine files `config.local.sh` and
   `models.local.yaml`.
+- When you add a model to `models.local.yaml`, or change a model's `cmd`
+  or context, work out its expected RAM use and record it as the model's
+  `ram:` entry (`total`, `base`, and the `kv` calculation; see another
+  model's entry for the shape). Base it on the files the model loads plus
+  the KV cache at its context; a hybrid model's recurrent (SSM / linear
+  attention) layers keep a fixed-size state, so they don't add per-token
+  cache. `list` shows the total as written; nothing computes it for you.
 - Temporary files go in the repo directory with a `,` prefix, not `/tmp`.
   But code that runs outside the sandbox (tests, and `compart` and what
   it calls) mustn't keep files in a workspace that it then reads or
