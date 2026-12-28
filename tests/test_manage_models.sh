@@ -165,10 +165,19 @@ mm "$T" default || { cat "$work/out" >&2; failed "default after add --default"; 
 [ "$(cat "$work/out")" = g2 ] || failed "default after add --default printed $(cat "$work/out"), not g2"
 mm "$T" check || { cat "$work/out" >&2; failed "the list's rules refused what was added"; }
 # list shows each model, its role, the default marker, and a summary
-# (context, modality, origin, RAM estimate). Match the shape with grep
-# instead of one exact string, so the summary's wording and width can
-# change without breaking this; tests/test_models.py checks the summary's
-# content directly.
+# (context, modality, origin, and the RAM total ram stored). Match the
+# shape with grep instead of one exact string, so the summary's wording
+# and width can change without breaking this; tests/test_models.py
+# checks the summary's content directly.
+# ram estimates what each model loads (its files plus a KV cache for its
+# --ctx-size) and stores it. The test's GGUFs aren't real GGUFs, so the
+# KV part comes out unknown and the base is all there is.
+mm "$T" ram || { cat "$work/out" >&2; failed "ram"; }
+[ "$(model_json "$L" i1 | jq -r '.ram.total | startswith("~")')" = true ] ||
+  failed "ram didn't store a total for i1: $(model_json "$L" i1 | jq -c .ram)"
+[ -n "$(model_json "$L" i1 | jq -r '.ram.kv')" ] ||
+  failed "ram didn't note why i1 has no KV part"
+mm "$T" check || { cat "$work/out" >&2; failed "the list's rules refused what ram wrote"; }
 mm "$T" list || { cat "$work/out" >&2; failed "list"; }
 list_line() {  # $1: a regex that a line of list must match
   grep -Eq "$1" "$work/out" ||
@@ -178,8 +187,9 @@ list_line "^i1 generalist +.+"
 list_line "^g1 generalist +.+"
 list_line "^s1 specialist +.+"
 list_line "^g2 generalist \(default\) +.+"
+list_line "^i1 generalist .+~[0-9]"
 if grep -q "not local" "$work/out"; then
-  failed "list called a downloaded model 'not local': $(tr '\n' ';' < "$work/out")"
+  failed "list said 'not local' about a downloaded model: $(tr '\n' ';' < "$work/out")"
 fi
 mm "$T" default i1 || { cat "$work/out" >&2; failed "default i1"; }
 [ "$(mm "$T" default; cat "$work/out")" = i1 ] || failed "default i1 didn't make i1 the only default"

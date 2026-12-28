@@ -10,6 +10,10 @@ load-and-dump round trip keeps all of it:
   files:     the model files, as {path, sha256, license, url} entries.
   generated: chat templates this host writes rather than downloads.
   notes:     prose about the model (why a flag, what a variant does).
+  ram:       expected RAM use (the weights a model loads, plus the KV
+             cache its --ctx-size reserves), with the base size and the
+             KV calculation it used. ./manage-models.sh ram writes it;
+             list shows the total as it stands.
 
 llama-swap ignores those three keys (they are not its fields) and serves
 only metadata, so max_tokens and default stay there for infer-models to
@@ -218,6 +222,13 @@ def check_model(name: str, m: Any, seen_files: dict[str, tuple[Any, ...]],
             bad("%s: a generalist outputs text, so capabilities.out must include text" % name)
         if ttl is not None:
             bad("%s: a generalist should stay loaded, so it must not set a ttl" % name)
+
+    ram = m.get("ram")
+    if ram is not None and (not isinstance(ram, dict)
+                            or not isinstance(ram.get("total"), str)
+                            or not ram["total"].strip()):
+        bad("%s: ram must be a mapping with a total: string;"
+            " ./manage-models.sh ram %s writes it" % (name, name))
 
     meta = m.get("metadata") or {}
     if meta.get("default") is True:
@@ -741,18 +752,27 @@ def fmt_origin(m: Any) -> str | None:
     return " ".join(parts) if parts else None
 
 
-def model_disk_bytes(m: Any, models_dir: str) -> int | None:
-    """The total size of a model's files that are present in MODELS_DIR, or
-    None when it has none there (e.g. an archived model never downloaded)."""
-    total, found = 0, False
-    for e in (m or {}).get("files") or []:
-        p = e.get("path") if isinstance(e, dict) else None
-        if isinstance(p, str) and os.path.isfile(os.path.join(models_dir, p)):
-            total += os.path.getsize(os.path.join(models_dir, p))
-            found = True
-    return total if found else None
+def model_summary(m: Any) -> str:
+    """The one-line facts list shows beside a model: its context, what it
+    reads and writes, its origin, and the total from its ram: entry. Each
+    part is left out when the list doesn't say it."""
+    facts = []
+    ctx = fmt_ctx(((m or {}).get("capabilities") or {}).get("context"))
+    if ctx:
+        facts.append(ctx + " ctx")
+    mod = fmt_modality(m)
+    if mod:
+        facts.append(mod)
+    origin = fmt_origin(m)
+    if origin:
+        facts.append(origin)
+    ram = (m or {}).get("ram")
+    if isinstance(ram, dict) and isinstance(ram.get("total"), str) and ram["total"].strip():
+        facts.append(ram["total"].strip())
+    return ", ".join(facts)
 
 
+# --- RAM estimates ----------------------------------------------------------
 def _gguf_parse_kv(buf: bytes) -> dict:
     """The metadata key/value pairs of a GGUF v3 header, parsed from buf,
     which must start at the file's magic. Parsing stops at the first
@@ -810,9 +830,18 @@ def _gguf_parse_kv(buf: bytes) -> dict:
 
 
 def gguf_kv_cache_params(path: str):
-    """(n_layers, n_kv_heads, key_len, val_len) from a GGUF's header, or
-    None when it can't be read or lacks those keys. Only the header is read,
-    so this stays cheap even for a multi-gigabyte file."""
+    """(n_layers_with_kv, n_layers, n_kv_heads, key_len, val_len) from a
+    GGUF's header, or None when it can't be read or lacks those keys. Only
+    the header is read, so this stays cheap even for a multi-gigabyte
+    file.
+
+    n_layers_with_kv counts only the layers that keep a per-token KV
+    cache: a hybrid model's recurrent (SSM / linear attention) layers keep
+    a fixed-size state instead, whatever the context grows to. The header
+    says which layers those are with attention.recurrent_layers, else
+    llama.cpp's own rule from full_attention_interval (a layer is
+    recurrent when (i + 1) % interval != 0, see qwen4exp.cpp and
+    qwen3next.cpp); with neither, every layer keeps one."""
     try:
         with open(path, "rb") as f:
             meta = _gguf_parse_kv(f.read(1 << 20))
@@ -836,21 +865,48 @@ def gguf_kv_cache_params(path: str):
     val_len = num(".attention.value_length")
     if not n_layers or not n_kv or not key_len:
         return None
-    return n_layers, n_kv, key_len, (val_len or key_len)
+    rec = meta.get(arch + ".attention.recurrent_layers")
+    if isinstance(rec, list) and len(rec) == n_layers:
+        n_with_kv = sum(1 for r in rec if r is not True)
+    else:
+        interval = num(".full_attention_interval")
+        if interval and interval > 1:
+            n_with_kv = sum(1 for i in range(n_layers) if (i + 1) % interval == 0)
+        else:
+            n_with_kv = n_layers
+    return n_with_kv, n_layers, n_kv, key_len, (val_len or key_len)
 
 
 def kv_cache_bytes(params, ctx: int, dtype_bytes: int = 2) -> int:
-    """A KV-cache estimate in bytes. llama.cpp gives every layer the whole
-    context (it doesn't shrink the sliding-window layers' caches), so this
-    is n_layers * ctx * n_kv_heads * (key_len + val_len) * dtype_bytes, K
-    and V together at dtype_bytes each (2, F16, unless --cache-type-k/v says
-    otherwise)."""
-    n_layers, n_kv, key_len, val_len = params
-    return n_layers * ctx * n_kv * (key_len + val_len) * dtype_bytes
+    """The KV cache llama.cpp reserves for ctx tokens: every layer that
+    keeps a per-token cache gets the whole context, so n_layers_with_kv *
+    ctx * n_kv_heads * (key_len + val_len) * dtype_bytes, K and V together
+    at dtype_bytes each (2, F16, llama.cpp's default, unless cmd's
+    --cache-type-k/v says otherwise)."""
+    n_with_kv, _n_layers, n_kv, key_len, val_len = params
+    return n_with_kv * ctx * n_kv * (key_len + val_len) * dtype_bytes
+
+
+def loaded_model_files(m: Any) -> list[str]:
+    """The MODELS_DIR-relative model files (not chat templates) a model's
+    cmd loads, with a split GGUF expanded to all its parts."""
+    out = []
+    for f in re.findall(r"\$\{models-dir\}/([^ \"\']+)", (m or {}).get("cmd") or ""):
+        if not f.endswith(MODEL_FILE_EXT):
+            continue
+        mt = SPLIT.search(f)
+        if mt:
+            stem, total = f[:mt.start()], mt.group(2)
+            out += ["%s-%05d-of-%s.gguf" % (stem, k, total)
+                    for k in range(1, int(total) + 1)]
+        else:
+            out.append(f)
+    return out
 
 
 def _main_gguf(m: Any, models_dir: str):
-    """The GGUF a model's cmd hands to --model, when it is present."""
+    """The main GGUF (cmd's --model) a model's cmd hands to --model, when
+    it is present; its header carries the KV-cache parameters."""
     mt = re.search(r"--model \$\{models-dir\}/(\S+)", (m or {}).get("cmd") or "")
     if not mt:
         return None
@@ -858,54 +914,72 @@ def _main_gguf(m: Any, models_dir: str):
     return p if os.path.isfile(p) else None
 
 
-def ram_estimate(m: Any, models_dir: str) -> str:
-    """Rough RAM a model would use: its files on disk plus a KV-cache
-    estimate for its context, prefixed with ~ because it is an estimate.
-    "not local" when it has no files here. The KV part needs the GGUF's
-    architecture, so a header that can't be read falls back to weights
-    alone."""
-    size = model_disk_bytes(m, models_dir)
-    if size is None:
-        return "not local"
-    ctx = ((m or {}).get("capabilities") or {}).get("context")
-    kv = 0
-    if isinstance(ctx, int) and not isinstance(ctx, bool) and ctx > 0:
+def cache_dtype_bytes(cmd: str) -> int:
+    """Bytes per KV-cache value: 2 (F16, llama.cpp's default) unless cmd
+    sets --cache-type-k/v to a q8_0/q8_1 (1). An unknown type counts as 2."""
+    mt = re.search(r"--cache-type-[kv][ =](\S+)", cmd or "")
+    if mt and mt.group(1) in ("q8_0", "q8_1"):
+        return 1
+    return 2
+
+
+def ram_fields(m: Any, models_dir: str) -> dict[str, str] | None:
+    """The ram: entry for one model, or None when it has no files here to
+    size (e.g. an archived model never downloaded).
+
+    Expected RAM, not disk use: the base is the size of the model files
+    cmd loads, which for quantized GGUF is what llama.cpp holds in RAM
+    (quantized weights are stored as they're written to disk), plus the KV
+    cache the server reserves for cmd's --ctx-size, computed from the main
+    GGUF's header. Recurrent (SSM / linear attention) layers keep a
+    fixed-size state instead of a per-token cache, and the estimate counts
+    only the layers that keep one. It ignores those fixed states (they're
+    small and don't grow with the context), qwen4exp's indexer cache, and
+    compute buffers, so treat it as close, not exact."""
+    base, count = 0, 0
+    for rel in loaded_model_files(m):
+        p = os.path.join(models_dir, rel)
+        if not os.path.isfile(p):
+            return None
+        base += os.path.getsize(p)
+        count += 1
+    kv, kv_note = 0, None
+    cmd = (m or {}).get("cmd") or ""
+    mt = re.search(r"--ctx-size[ =](\d+)", cmd)
+    if not mt:
+        kv_note = "none (cmd sets no --ctx-size)"
+    else:
+        ctx = int(mt.group(1))
         main = _main_gguf(m, models_dir)
-        if main:
-            params = gguf_kv_cache_params(main)
-            if params:
-                kv = kv_cache_bytes(params, ctx)
-    return "~" + human_size(size + kv)
-
-
-def model_summary(m: Any, models_dir: str) -> str:
-    """The one-line facts list shows beside a model: its context, what it
-    reads and writes, its origin, and a rough RAM estimate. Each part is
-    left out when the list doesn't say it."""
-    facts = []
-    ctx = fmt_ctx(((m or {}).get("capabilities") or {}).get("context"))
-    if ctx:
-        facts.append(ctx + " ctx")
-    mod = fmt_modality(m)
-    if mod:
-        facts.append(mod)
-    origin = fmt_origin(m)
-    if origin:
-        facts.append(origin)
-    facts.append(ram_estimate(m, models_dir))
-    return ", ".join(facts)
+        params = gguf_kv_cache_params(main) if main else None
+        if params:
+            dtype = cache_dtype_bytes(cmd)
+            kv = kv_cache_bytes(params, ctx, dtype)
+            n_with_kv, n_layers, n_kv, key_len, val_len = params
+            layers = ("%d of %d layers" % (n_with_kv, n_layers)
+                      if n_with_kv != n_layers else "%d layers" % n_layers)
+            kv_note = ("%s x %d kv heads x %d dims x %d tokens"
+                       " x %d bytes" % (layers, n_kv, key_len + val_len,
+                                        ctx, dtype))
+        else:
+            kv_note = "unknown (the main GGUF's header can't be read)"
+    return {
+        "total": "~" + human_size(base + kv),
+        "base": "~%s (%d model file%s cmd loads)" % (human_size(base), count,
+                                                      "" if count == 1 else "s"),
+        "kv": ("~%s = %s" % (human_size(kv), kv_note)) if kv else kv_note,
+    }
 
 
 def cmd_list(args: argparse.Namespace) -> int:
     data = ensure_list()
     d = default_name(data)
-    mdir = models_dir()
 
     def rows(models: Any, default: str | None) -> list[tuple[str, str]]:
         out = []
         for name, m in (models or {}).items():
             label = name + " " + model_role(m) + (" (default)" if name == default else "")
-            out.append((label, model_summary(m, mdir)))
+            out.append((label, model_summary(m)))
         return out
 
     def show(rs: list[tuple[str, str]], header: str | None = None) -> None:
@@ -923,6 +997,28 @@ def cmd_list(args: argparse.Namespace) -> int:
         show(rows(data.get("archive"), None), "Archived:")
     else:
         show(rows(data.get("models"), d))
+    return 0
+
+
+def cmd_ram(args: argparse.Namespace) -> int:
+    """Estimate each model's (or one named model's) expected RAM use and
+    store it as its ram: entry, so list shows it and the entry keeps the
+    base size and KV calculation it came from."""
+    data = ensure_list()
+    md = models_dir()
+    models = data.get("models") or {}
+    if args.name and args.name not in models:
+        die("%s isn't in the list (./manage-models.sh list --all shows it)." % args.name)
+    for name in [args.name] if args.name else list(models):
+        ram = ram_fields(models[name], md)
+        if ram is None:
+            print("%s: skipped, its files aren't in MODELS_DIR;"
+                  " run ./manage-models.sh sync first." % name)
+            continue
+        models[name]["ram"] = ram
+        print("%s: %s (%s + %s)" % (name, ram["total"], ram["base"], ram["kv"]))
+    require_rules(data, "the list's rules refused what ram wrote.")
+    save(data, MODELS_FILE)
     return 0
 
 
@@ -1427,6 +1523,9 @@ def main() -> NoReturn:
     p.add_argument("--delete", action="store_true")
     p.set_defaults(func=cmd_prune)
 
+    rm = sub.add_parser("ram", help="estimate each model's RAM use (files it loads + KV cache) and store it")
+    rm.add_argument("name", nargs="?", help="one model; the default is every model in the list")
+    rm.set_defaults(func=cmd_ram)
     r = sub.add_parser("render", help="render llama-swap's config")
     r.add_argument("--api-key", required=True)
     r.add_argument("--llama-server", required=True)
