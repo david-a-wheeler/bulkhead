@@ -128,6 +128,27 @@ mm "$T" render --api-key sk-test --llama-server /llama-server \
   --out "$T/llama-swap.yaml" || { cat "$work/out" >&2; failed "render"; }
 python3 -I "$TESTS/check_llama_swap_config.py" "$T/llama-swap.yaml" ||
   failed "the rendered config (from initial-models.yaml)"
+# The prompt cache is on by default (config.sh's INFER_CACHE_RAM), and
+# INFER_CACHE_RAM=0 turns it off; config.local.sh wins, so that's how a
+# host disables it.
+cache_ram() {
+  python3 -c 'import re, sys, yaml
+m = yaml.safe_load(open(sys.argv[1]))["macros"]["llama-server"]
+g = re.search(r"--cache-ram ([0-9]+)", m)
+print(g.group(1) if g else "absent")' "$1"
+}
+def_ram="$(cache_ram "$T/llama-swap.yaml")"
+[ "$def_ram" != 0 ] && [ "$def_ram" != absent ] ||
+  failed "the prompt cache isn't on by default: $def_ram"
+cl="$(cat "$T/config.local.sh")"
+printf '%s\nINFER_CACHE_RAM=0\n' "$cl" > "$T/config.local.sh"
+mm "$T" render --api-key sk-test --llama-server /llama-server \
+  --sd-server /sd-server --generalist-port 8999 --specialist-port 8998 \
+  --out "$T/llama-swap.yaml" ||
+  { cat "$work/out" >&2; failed "render with the prompt cache off"; }
+[ "$(cache_ram "$T/llama-swap.yaml")" = 0 ] ||
+  failed "INFER_CACHE_RAM=0 didn't turn the prompt cache off"
+printf '%s\n' "$cl" > "$T/config.local.sh"
 
 # A generalist.
 mm "$T" add g1 "$HF/o/g/blob/main/g.gguf" || { cat "$work/out" >&2; failed "adding a generalist"; }

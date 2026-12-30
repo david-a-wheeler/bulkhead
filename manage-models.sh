@@ -23,5 +23,5 @@ if [ ! -x "$PY" ]; then
   fi
 fi
 # manage_models.py reads these from the environment; config.sh set them.
-export MODELS_DIR INFER_COOLING_DAYS
+export MODELS_DIR INFER_COOLING_DAYS INFER_CACHE_RAM
 exec "$PY" "$SCRIPT_DIR/manage_models.py" "$@"

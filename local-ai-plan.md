@@ -137,18 +137,18 @@ be malicious and try to send my sensitive data out. So:
     the replies, since the browser itself is local;
   * `--parallel 1`, instead of the default 4 slots sharing one KV cache;
   * `/slots` turned off (check the exact flag);
-  * the prompt cache off for now (`--cache-ram 0`; the default is 8192
-    MiB). It keeps copies of earlier prompts' KV state in ordinary,
-    swappable memory (see "Keeping data off the SSD"). With one agent
-    it barely helps: the slot's own KV cache already gets reused when
-    each turn extends the previous one. It helps a lot with several
-    agents taking turns on fewer slots, since each switch otherwise
-    reprocesses the whole context. If we run several agents at once,
-    turn it on, or use more slots (`--parallel N --kv-unified`, so they
+  * the prompt cache on by default (`--cache-ram`; `INFER_CACHE_RAM` in
+    `config.sh`, 8192 MiB, 0 to turn off). It keeps copies of earlier
+    prompts' KV state in ordinary, swappable memory (see "Keeping data
+    off the SSD"). With one agent it barely helps: the slot's own KV
+    cache already gets reused when each turn extends the previous one.
+    It helps a lot with several agents taking turns on fewer slots,
+    since each switch otherwise reprocesses the whole context. More
+    slots is the other lever (`--parallel N --kv-unified`, so they
     share one context pool; without `--kv-unified` each slot gets only
-    `--ctx-size`/N). Choose `--parallel`, `--kv-unified`, and
-    `--cache-ram` together, as one per-model setting in `config.sh`.
-    Either way, a mode switch restarts the engine to discard all of it;
+    `--ctx-size`/N); choose `--parallel`, `--kv-unified`, and
+    `--cache-ram` together. Either way, a mode switch restarts the
+    engine to discard all of it;
   * no features that persist state to disk (e.g., `--slot-save-path`),
     and logging at the default level, kept in llama-swap's memory and
     collected in the VM (see "Keeping data off the SSD");
@@ -680,8 +680,8 @@ What ZDR here doesn't mean:
 
 * "Zero" means nothing on disk and nothing kept after the model
   unloads; while a model is loaded, its KV cache stays in RAM so the
-  next turn is fast. The prompt cache (`--cache-ram`) is off for now;
-  if we turn it on, it's swappable memory (encrypted swap).
+  next turn is fast. The prompt cache (`--cache-ram`) is on by default
+  (`INFER_CACHE_RAM`); it's swappable memory (encrypted swap).
 * llama-swap's logs (metadata such as token counts and timing, no
   prompt text) stay in its memory, and the VM collects them into its
   journal.
@@ -708,9 +708,9 @@ What ZDR here doesn't mean:
     in secure mode only the secure VM can reach the engine.
   * After it stops, the kernel zero-fills the freed pages before giving
     them to any other process.
-  * The prompt cache (off for now) is ordinary memory, so it can go to
-    swap, which is encrypted and deleted at boot. That would be an
-    acceptable risk if we turn it on for several agents.
+  * The prompt cache is ordinary memory, so it can go to swap, which is
+    encrypted and deleted at boot. That's an acceptable risk for several
+    agents, so it's on by default (`INFER_CACHE_RAM`; 0 to turn off).
   * Wired memory still goes into the sleep image, which is why we
     unload the model before sleep. If some leaks in anyway (e.g., the
     watcher fails), overwriting won't reliably remove it, since an SSD

@@ -21,7 +21,8 @@ only metadata, so max_tokens and default stay there for infer-models to
 read, and the rest never leaves the host.
 
 Config comes from the environment the manage-models.sh wrapper sets:
-MODELS_DIR. The list and initial-models.yaml sit beside this file.
+MODELS_DIR and INFER_CACHE_RAM. The list and initial-models.yaml sit
+beside this file.
 """
 
 from __future__ import annotations
@@ -385,6 +386,17 @@ def synced(data: dict[str, Any], models_dir: str) -> list[str]:
 
 
 # --- rendering llama-swap's config -----------------------------------------
+def cache_ram_mib() -> int:
+    """INFER_CACHE_RAM: MiB for the prompt cache (llama-server's
+    --cache-ram), 0 to turn it off. Ordinary, swappable memory, so it can
+    reach the encrypted swap; see local-ai-plan.md, "Keeping data off the
+    SSD"."""
+    val = os.environ.get("INFER_CACHE_RAM", "8192")
+    if not val.isdigit():
+        die("config.sh's INFER_CACHE_RAM isn't a number of MiB.")
+    return int(val)
+
+
 def render_config(data: dict[str, Any], api_key: str, llama_server: str, sd_server: str,
                   generalist_port: int, specialist_port: int, models_dir: str) -> str:
     """llama-swap's config for the list: our settings, the models, and a
@@ -402,8 +414,8 @@ def render_config(data: dict[str, Any], api_key: str, llama_server: str, sd_serv
         "apiKeys": [api_key],
         "macros": {
             "llama-server": ("%s --host 127.0.0.1 --port %d -ngl 99 -fa on --parallel 1 "
-                             "--no-slots --cache-ram 0 --cors-origins http://cors.invalid"
-                             % (llama_server, generalist_port)),
+                             "--no-slots --cache-ram %d --cors-origins http://cors.invalid"
+                             % (llama_server, generalist_port, cache_ram_mib())),
             "sd-server": "%s --listen-ip 127.0.0.1 --listen-port %d" % (sd_server, specialist_port),
             "models-dir": models_dir,
             "proxy": "http://127.0.0.1:%d" % generalist_port,

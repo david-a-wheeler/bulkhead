@@ -112,6 +112,17 @@ COMPART_URL="https://github.com/david-a-wheeler/compart.git"
 # own 127.0.0.1 to it.
 INFER_PORT="8089"
 
+# The prompt cache's size in MiB (llama-server's --cache-ram; llama.cpp's
+# own default is 8192), or 0 to turn it off. It keeps copies of earlier
+# prompts' KV state, so several agents taking turns reuse them instead of
+# reprocessing each context from scratch; the wired KV cache alone only
+# helps one conversation extend itself. It's ordinary swappable memory,
+# so it can reach the encrypted swap (cleared at boot), and a client with
+# the API key can time whether a prefix was sent recently (see
+# local-ai-plan.md, "Keeping data off the SSD"). A change restarts the
+# engine, discarding both caches.
+INFER_CACHE_RAM="8192"
+
 # The VM that holds sensitive data (its UTM name, as in ~/.ssh/config):
 # infer-access.sh's "secure" mode gives only it access to the local AI
 # engine, and "shared" mode gives every other running VM access, but
