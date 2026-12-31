@@ -300,6 +300,12 @@ step "infer-doctor.sh's awk programs (tests/test_infer_doctor.sh)"
 # llama-server log lines; infer-doctor.sh itself needs macOS.
 { shellcheck -x tests/test_infer_doctor.sh && tests/test_infer_doctor.sh; } || failed "$step_name"
 
+step "my-gen-image (tests/test_my_gen_image.sh)"
+# The requests it sends: image file names quoted the way curl's -F
+# wants, and what a failed request says. A stand-in curl answers, so
+# no engine is needed.
+{ shellcheck -x tests/test_my_gen_image.sh && tests/test_my_gen_image.sh; } || failed "$step_name"
+
 step "speechd-piper (tests/test_speechd_piper.sh)"
 # How it maps speech-dispatcher's rate and volume to Piper's, and that it
 # refuses bad voice names and numbers.

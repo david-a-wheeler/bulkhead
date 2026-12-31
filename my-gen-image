@@ -31,6 +31,18 @@ set -u
 
 die() { echo "my-gen-image: $*" >&2; exit 1; }
 
+# curl_result RC: say why a curl call to the engine failed, given its
+# exit status. 7 (nothing would accept the connection) and 28 (it
+# accepted, then went quiet) both mean the engine is not there; any
+# other status is a failure of the request itself, and curl's own
+# message for it is already on stderr.
+curl_result() {
+  case $1 in
+    7 | 28) die "couldn't reach the engine at $url (curl's exit status was $1)" ;;
+    *) die "the request to the engine at $url failed (curl's exit status was $1; curl's own error, if any, is above)" ;;
+  esac
+}
+
 [ -n "${INFER_MODELS:-}" ] || die "INFER_MODELS is not set"
 [ -n "${INFER_API_KEY:-}" ] || die "INFER_API_KEY is not set"
 
@@ -65,41 +77,49 @@ trap 'rm -f "$reply"' EXIT
 auth() { printf 'Authorization: Bearer %s\n' "$INFER_API_KEY"; }
 
 if [ $# -gt 0 ]; then
-  # Edit: a form to /images/edits, one image[] per file. The -F
-  # arguments are kept in the positional parameters so that file
-  # names with spaces are safe.
+  # Edit: a form to /images/edits, one image[] per file. Each name
+  # stays in the positional parameters until it has become one -F
+  # argument, so no word splitting or globbing can touch it, and a
+  # name may hold any character a name may.
   path=$url/images/edits
-  # Validate each image and remember "image;mime" pairs, one per line;
-  # none of our parameters contain newlines.
-  imglist=""
-  for image; do
+  n=$#
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    image=$1
+    shift
+    i=$((i + 1))
     [ -f "$image" ] || die "can't read image file $image"
-    mime=$(file -b --mime-type "$image")
+    mime=$(file -b --mime-type "$image") ||
+      die "can't tell the MIME type of $image"
     case $mime in image/*) ;; *) die "$image is not an image file";; esac
-    imglist="$imglist
-$image;$mime"
+    # curl's -F reads a file name after @ up to the next ',' or ';',
+    # so every name goes in double quotes, and a name holding a
+    # double quote or a backslash has them escaped by a backslash,
+    # as curl's -F docs want. Only the escaping needs a subshell, so
+    # names without those characters stay exactly as they are.
+    # shellcheck disable=SC1003 # The pattern *'\\'* is the glob for one backslash.
+    case $image in
+      *'"'* | *'\\'*)
+        qimage=$(printf '%s' "$image" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g') ;;
+      *) qimage=$image ;;
+    esac
+    set -- "$@" -F "image[]=@\"$qimage\";type=$mime"
   done
-  # Build the -F arguments into the positional parameters so that
-  # file names with spaces stay one argument.
-  set -- -F model="$model" -F prompt="$prompt"
-  oldIFS=$IFS
-  IFS='
-'
-  for line in $imglist; do
-    [ -n "$line" ] || continue
-    set -- "$@" -F "image[]=@${line%%;*};type=${line#*;}"
-  done
-  IFS=$oldIFS
-  status=$(auth | curl -sS -m 1200 -H @- "$@" -o "$reply" -w '%{http_code}' "$path") \
-    || die "couldn't reach the engine at $url"
+  # The model and prompt fields go after the images: the engine looks
+  # fields up by name, and multipart field order carries no meaning.
+  set -- "$@" -F model="$model" -F prompt="$prompt"
+  rc=0
+  status=$(auth | curl -sS -m 1200 -H @- "$@" -o "$reply" -w '%{http_code}' "$path") || rc=$?
+  [ "$rc" = 0 ] || curl_result "$rc"
 else
   path=$url/images/generations
   [ -n "$size" ] || size="null" # null: leave the key out of the JSON
   body=$(jq -cn --arg m "$model" --arg p "$prompt" --arg s "$size" \
     '{model:$m, prompt:$p} + (if $s == "null" then {} else {size:$s} end)')
+  rc=0
   status=$(auth | curl -sS -m 1200 -H @- -H 'Content-Type: application/json' \
-    -d "$body" -o "$reply" -w '%{http_code}' "$path") \
-    || die "couldn't reach the engine at $url"
+    -d "$body" -o "$reply" -w '%{http_code}' "$path") || rc=$?
+  [ "$rc" = 0 ] || curl_result "$rc"
 fi
 
 [ "$status" = 200 ] || die "HTTP $status from $path: $(head -c 500 "$reply")"
