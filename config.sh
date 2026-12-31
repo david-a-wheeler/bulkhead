@@ -43,7 +43,7 @@ PARTS="secrets compart engine goose more-agents"
 # The global instructions every harness on a VM gets, as
 # ~/.agents/AGENTS.md. The default only describes the environment; put
 # your own (e.g., people/NAME/AGENTS.md) here to add your preferences.
-AGENTS_MD="$SCRIPT_DIR/agents-AGENTS.md"
+AGENTS_MD="$SCRIPT_DIR/default-AGENTS.md"
 
 # The Python manage-models.py runs under. host-setup.sh builds this venv
 # once, because stock macOS python3 has no PyYAML; it's gitignored.

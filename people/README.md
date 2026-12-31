@@ -16,7 +16,7 @@ git so a `git pull` brings them to the Mac and every VM. For example,
 
    ```
    mkdir people/NAME
-   cp agents-AGENTS.md people/NAME/AGENTS.md
+   cp default-AGENTS.md people/NAME/AGENTS.md
    ```
 
    Then add your preferences to `people/NAME/AGENTS.md` (e.g., how you

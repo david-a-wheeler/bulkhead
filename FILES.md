@@ -310,7 +310,7 @@ What each file in this repository does. For what bulkhead is, see
 - `git-commit-msg`: a commit-msg hook that checks commit messages with
   `check-prose-style`, in every repository (as Compart's site hook), if
   `config.sh`'s `PARTS` lists `prose-style`.
-- `agents-AGENTS.md`: the default global instructions every harness
+- `default-AGENTS.md`: the default global instructions every harness
   shares (`config.sh`'s `AGENTS_MD` names the file to use), which only
   describe the environment. They're installed to each VM's `~/.agents/AGENTS.md` (agents run in the VMs,
   not on the host, so `host-setup.sh` doesn't install it). If you've
@@ -327,7 +327,7 @@ What each file in this repository does. For what bulkhead is, see
   (em dashes, banned filler phrases, canned stock phrases). Installed to
   each VM's `~/.claude/hooks/check-prose-style.sh` (if `PARTS` lists
   `prose-style`) the same
-  `install_unless_locally_newer` way as `agents-AGENTS.md` above, and
+  `install_unless_locally_newer` way as `default-AGENTS.md` above, and
   wired into `~/.claude/settings.json`'s `hooks.PreToolUse` by
   `vm-setup.sh` (merged in via `jq`, so any other hand-edited settings
   survive; re-running never appends a duplicate entry).
